@@ -11,18 +11,12 @@ app.use(cors());
 // MongoDB Connection & Configuration
 mongoose.set('bufferCommands', false); // Mongoose buyruqlari disconnected holatda qolib ketmasligi uchun
 
-const localMongoURI = 'mongodb://localhost:27017/tezkor_yukchi';
 const cloudMongoURI = 'mongodb+srv://ozodbekusmonqulov7777_db_user:auKevoO44jU2xnlP@cluster0.zpvm8ls.mongodb.net/tezkor_yukchi?retryWrites=true&w=majority&appName=Cluster0';
 
-mongoose.connect(localMongoURI)
-  .then(() => console.log('Lokal MongoDB muvaffaqiyatli ulandi!'))
-  .catch(err => {
-    console.warn('Lokal MongoDB ulanmadi (Ehtimol o\'chiq). Bulutli (Cloud) MongoDB Atlas bazasiga ulanilmoqda...');
-    mongoose.connect(cloudMongoURI)
-      .then(() => console.log('Bulutli (Cloud) MongoDB Atlas bazasiga muvaffaqiyatli ulandi! (Sizda lokal MongoDB o\'rnatilishi shart emas!)'))
-      .catch(cloudErr => {
-        console.error('Cloud MongoDB ulanishida xatolik:', cloudErr);
-      });
+mongoose.connect(cloudMongoURI)
+  .then(() => console.log('Bulutli (Cloud) MongoDB Atlas bazasiga muvaffaqiyatli ulandi!'))
+  .catch(cloudErr => {
+    console.error('Cloud MongoDB ulanishida xatolik:', cloudErr);
   });
 
 // Helper to normalize phone numbers to clean 12-digit string
