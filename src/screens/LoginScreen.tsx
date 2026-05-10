@@ -5,7 +5,7 @@ import { ArrowLeft, Lock, Eye, EyeOff, Phone } from 'lucide-react-native';
 import LinearGradient from 'react-native-linear-gradient';
 import { API_URL } from '../lib/config';
 
-const fetchWithTimeout = async (url: string, options: any = {}, timeout = 3000) => {
+const fetchWithTimeout = async (url: string, options: any = {}, timeout = 60000) => {
   const controller = new AbortController();
   const id = setTimeout(() => controller.abort(), timeout);
   try {

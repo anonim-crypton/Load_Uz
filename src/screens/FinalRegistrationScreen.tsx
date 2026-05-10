@@ -6,7 +6,7 @@ import LinearGradient from 'react-native-linear-gradient';
 import { useRef } from 'react';
 import { API_URL } from '../lib/config';
 
-const fetchWithTimeout = async (url: string, options: any = {}, timeout = 3000) => {
+const fetchWithTimeout = async (url: string, options: any = {}, timeout = 60000) => {
   const controller = new AbortController();
   const id = setTimeout(() => controller.abort(), timeout);
   try {
@@ -169,7 +169,7 @@ const FinalRegistrationScreen = ({ onBack, onComplete, userData, phoneNumber, ro
           car_owner_name: role === 'driver' ? carOwnerName : null,
           car_owner_phone: role === 'driver' ? carOwnerPhone : null
         })
-      }, 10000);
+      }, 60000);
 
       const data = await response.json();
 

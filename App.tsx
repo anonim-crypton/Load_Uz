@@ -27,7 +27,7 @@ import { PinCodeScreen } from './src/screens/PinCodeScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
 import MainTabScreen from './src/screens/MainTabScreen';
 
-const fetchWithTimeout = async (url: string, options: any = {}, timeout = 3000) => {
+const fetchWithTimeout = async (url: string, options: any = {}, timeout = 60000) => {
   const controller = new AbortController();
   const id = setTimeout(() => controller.abort(), timeout);
   try {

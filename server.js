@@ -12,7 +12,7 @@ app.use(cors());
 mongoose.set('bufferCommands', false); // Mongoose buyruqlari disconnected holatda qolib ketmasligi uchun
 
 const localMongoURI = 'mongodb://localhost:27017/tezkor_yukchi';
-const cloudMongoURI = 'mongodb+srv://admin:admin123@cluster0.y8ofx.mongodb.net/tezkor_yukchi?retryWrites=true&w=majority';
+const cloudMongoURI = 'mongodb+srv://ozodbekusmonqulov7777_db_user:auKevoO44jU2xnlP@cluster0.zpvm8ls.mongodb.net/tezkor_yukchi?retryWrites=true&w=majority&appName=Cluster0';
 
 mongoose.connect(localMongoURI)
   .then(() => console.log('Lokal MongoDB muvaffaqiyatli ulandi!'))
