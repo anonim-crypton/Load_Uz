@@ -1,13 +1,14 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { StyleSheet, View, Text, TouchableOpacity, Animated, Dimensions, Modal, ScrollView, StatusBar, Image, TextInput, ActivityIndicator, KeyboardAvoidingView, Platform, Keyboard, Alert } from 'react-native';
+import { StyleSheet, View, Text, TouchableOpacity, Animated, Dimensions, Modal, ScrollView, StatusBar, Image, TextInput, ActivityIndicator, KeyboardAvoidingView, Platform, Keyboard, Alert, Switch, AppState } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { 
   Home, ClipboardList, MessageCircle, Car, Settings, User, FileText, 
   Package, HelpCircle, LogOut, ChevronRight, ArrowLeft, UserX, Lock, ChevronDown,
   TrendingUp, Star, MapPin, PlusCircle, Navigation, Send, CheckCircle2, Phone,
-  Calendar, ShieldCheck, Gift, Coins, Users, Percent
+  Calendar, ShieldCheck, Gift, Coins, Users, Percent, X, Search, Camera
 } from 'lucide-react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { launchImageLibrary } from 'react-native-image-picker';
 import { PinCodeScreen } from './PinCodeScreen';
 import LinearGradient from 'react-native-linear-gradient';
 import { CustomAlert } from '../components/CustomAlert';
@@ -16,7 +17,7 @@ import { API_URL } from '../lib/config';
 const { width, height } = Dimensions.get('window');
 
 const formatPhoneNumber = (phone: string | null | undefined): string => {
-  if (!phone) return '+998 (90) 123-45-67';
+  if (!phone) return '';
   
   // Keep only digits
   const cleaned = phone.replace(/\D/g, '');
@@ -48,6 +49,12 @@ const formatPhoneNumber = (phone: string | null | undefined): string => {
   return phone;
 };
 
+const getCleanPhone = (phone: string | null | undefined): string => {
+  if (!phone) return '';
+  const digits = phone.replace(/\D/g, '');
+  return digits.slice(-9); // Get last 9 digits
+};
+
 interface UserData {
   firstName: string;
   lastName: string;
@@ -67,7 +74,9 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
   onSwitchRole?: (role: 'driver' | 'user') => void
 }) => {
   const insets = useSafeAreaInsets();
+  const isDriver = userData?.role === 'driver';
   const [activeTab, setActiveTab] = useState('Home');
+  const [activeTabUI, setActiveTabUI] = useState('Home'); // Instant UI feedback state
   const [showSettings, setShowSettings] = useState(false);
   const [showDeleteAlert, setShowDeleteAlert] = useState(false);
   const [showSuccessAlert, setShowSuccessAlert] = useState(false);
@@ -79,8 +88,18 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
   const [showRatingModal, setShowRatingModal] = useState(false);
   const slideAnim = useRef(new Animated.Value(height)).current;
   const orderFormScrollRef = useRef<ScrollView>(null);
-  const [myCargoesFilter, setMyCargoesFilter] = useState<'all' | 'accepted' | 'pending'>('all');
-  const [isFilterDropdownOpen, setIsFilterDropdownOpen] = useState(false);
+  const [myCargoesFilter, setMyCargoesFilter] = useState<'Barcha' | 'Faol' | 'Tugallangan'>('Barcha');
+  const [myCargoesWeightFilter, setMyCargoesWeightFilter] = useState<'Yengil' | "O'rta" | "Og'ir">('Yengil');
+  const [driverCargoesFilter, setDriverCargoesFilter] = useState<'Hammasi' | 'Yengil' | "O'rta" | "Og'ir">('Hammasi');
+  const [myAcceptedFilter, setMyAcceptedFilter] = useState<'Hammasi' | 'Yengil' | "O'rta" | "Og'ir">('Hammasi');
+  const [searchQuery, setSearchQuery] = useState('');
+  const segmentAnim = useRef(new Animated.Value(0)).current;
+  const myAcceptedSegmentAnim = useRef(new Animated.Value(0)).current;
+  const [fourWayContainerWidth, setFourWayContainerWidth] = useState(0);
+  const menuIndicatorAnim = useRef(new Animated.Value(0)).current;
+  const [showOrderForm, setShowOrderForm] = useState(false);
+  const orderSlideAnim = useRef(new Animated.Value(height)).current;
+  const [isFilterDropdownOpen, setIsFilterDropdownOpen] = useState(false); // Legacy, can be removed later
 
   // Active status for drivers
   const [isOnline, setIsOnline] = useState(true);
@@ -95,16 +114,362 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
   const [selectedCargoForOffer, setSelectedCargoForOffer] = useState<any | null>(null);
   const [isOfertaChecked, setIsOfertaChecked] = useState(false);
 
+  // Review Modal States (Client -> Driver)
+  const [reviewModalVisible, setReviewModalVisible] = useState(false);
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewText, setReviewText] = useState('');
+  const [reviewIsAnonymous, setReviewIsAnonymous] = useState(false);
+  const [cargoToReview, setCargoToReview] = useState<any | null>(null);
+  const [selectedReviewImage, setSelectedReviewImage] = useState<string | null>(null);
+
+  // Dynamic User Presence & Profile Status Lookup
+  const [profileStatuses, setProfileStatuses] = useState<{[phone: string]: { isOnline: boolean, lastSeen: string, faceImage: string | null }}>({});
+
+  const [localUserPhone, setLocalUserPhone] = useState('');
+
+  useEffect(() => {
+    const loadPhone = async () => {
+      try {
+        const savedData = await AsyncStorage.getItem('user_full_data');
+        if (savedData) {
+          const parsed = JSON.parse(savedData);
+          if (parsed.phoneNumber) {
+            setLocalUserPhone(parsed.phoneNumber);
+          }
+        }
+      } catch (e) {}
+    };
+    loadPhone();
+  }, [userData]);
+
+  // Dynamically post my online status to backend
+  const updateMyPresenceStatus = async (isOnlineStatus: boolean) => {
+    const myPhoneNum = userData?.phoneNumber || userData?.carOwnerPhone || localUserPhone || '';
+    if (!myPhoneNum) return;
+
+    try {
+      await fetch(`${API_URL}/api/users/status`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phone_number: myPhoneNum,
+          is_online: isOnlineStatus
+        })
+      });
+    } catch (err) {
+      // Ignore background presence network errors
+    }
+  };
+
+  // Setup periodic online updates and appState listener
+  useEffect(() => {
+    updateMyPresenceStatus(true);
+
+    const interval = setInterval(() => {
+      updateMyPresenceStatus(true);
+    }, 10000); // Poll every 10 seconds
+
+    const subscription = AppState.addEventListener('change', (nextAppState) => {
+      if (nextAppState === 'active') {
+        updateMyPresenceStatus(true);
+      } else {
+        updateMyPresenceStatus(false);
+      }
+    });
+
+    return () => {
+      clearInterval(interval);
+      subscription.remove();
+      // Optimistically set to offline when component unmounts
+      updateMyPresenceStatus(false);
+    };
+  }, [userData]);
+
+  // Dynamically fetch and sync messages from Express backend
+  const syncChatMessages = async () => {
+    const myPhoneNum = userData?.phoneNumber || userData?.carOwnerPhone || localUserPhone || '';
+    if (!myPhoneNum) return;
+    const cleanMyPhone = getCleanPhone(myPhoneNum);
+
+    try {
+      const res = await fetch(`${API_URL}/api/messages/${cleanMyPhone}`);
+      if (!res.ok) return;
+      const allMsgs = await res.json();
+
+      // Group messages by chatId
+      const grouped: {[chatId: string]: any[]} = {};
+      allMsgs.forEach((msg: any) => {
+        if (!grouped[msg.chatId]) {
+          grouped[msg.chatId] = [];
+        }
+        grouped[msg.chatId].push(msg);
+      });
+
+      // Map grouped items into chats array
+      const syncedChats = Object.keys(grouped).map(chatId => {
+        const msgs = grouped[chatId];
+        const latest = msgs[msgs.length - 1];
+
+        // Determine partner's name & phone
+        const isLatestSenderMe = getCleanPhone(latest.senderPhone) === cleanMyPhone;
+        const partnerPhone = isLatestSenderMe ? latest.receiverPhone : latest.senderPhone;
+        const partnerName = isLatestSenderMe ? latest.receiverName : latest.senderName;
+
+        // Calculate unread count (messages sent to me that are unread)
+        const unreadCount = msgs.filter((m: any) => 
+          getCleanPhone(m.receiverPhone) === cleanMyPhone && m.unread
+        ).length;
+
+        // Format date string
+        const latestTime = latest.createdAt 
+          ? new Date(latest.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) 
+          : 'Hozir';
+
+        return {
+          id: chatId,
+          name: partnerName,
+          phone: partnerPhone,
+          avatar: partnerName === 'Tezkor Qo\'llab-quvvatlash' ? '🛡️' : (isDriver ? '👤' : '👨‍✈️'),
+          lastMessage: latest.text || (latest.media && latest.media.length > 0 ? '📷 Rasm/Video' : ''),
+          time: latestTime,
+          unread: unreadCount,
+          messages: msgs.map((m: any) => ({
+            id: m._id,
+            text: m.text,
+            isSender: getCleanPhone(m.senderPhone) === cleanMyPhone,
+            time: m.createdAt ? new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Hozir',
+            media: m.media
+          }))
+        };
+      });
+
+      // Keep Support Chat if not present in DB
+      const hasSupport = syncedChats.some(c => c.id === 'support');
+      if (!hasSupport) {
+        syncedChats.unshift({
+          id: 'support',
+          name: 'Tezkor Qo\'llab-quvvatlash',
+          avatar: '🛡️',
+          lastMessage: 'Savollaringiz bo\'lsa, bemalol yozing!',
+          time: '12:00',
+          unread: 0,
+          messages: [
+            { id: 'welcome', text: 'Assalomu alaykum! Sifatli yordam ko\'rsatish xizmatiga xush kelibsiz. Sizga qanday yordam bera olamiz?', isSender: false, time: '12:00' }
+          ]
+        });
+      }
+
+      const sortedChats = [...syncedChats].sort((a, b) => {
+        if (a.id === 'support') return -1;
+        if (b.id === 'support') return 1;
+        return 0;
+      });
+      setChats(sortedChats);
+    } catch (err) {
+      console.warn('Sync chat messages error:', err);
+    }
+  };
+
+  // Poll chat messages every 3 seconds for real-time syncing
+  useEffect(() => {
+    syncChatMessages();
+    const interval = setInterval(() => {
+      syncChatMessages();
+    }, 3000);
+    return () => clearInterval(interval);
+  }, [userData, activeTab]);
+
+  // Mark active chat messages as read on entry or selection
+  useEffect(() => {
+    if (activeChatId) {
+      const markAsRead = async () => {
+        const myPhoneNum = userData?.phoneNumber || userData?.carOwnerPhone || '';
+        if (!myPhoneNum) return;
+        const cleanMyPhone = getCleanPhone(myPhoneNum);
+
+        try {
+          await fetch(`${API_URL}/api/messages/read`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              chatId: activeChatId,
+              receiverPhone: cleanMyPhone
+            })
+          });
+          syncChatMessages();
+        } catch (err) {
+          console.warn('Mark as read error:', err);
+        }
+      };
+      markAsRead();
+    }
+  }, [activeChatId]);
+
+  // Sync online presence statuses of current chat partners periodically
+  useEffect(() => {
+    const syncPartnerStatuses = async () => {
+      const phonesToFetch = chats
+        .filter(c => c.id !== 'support')
+        .map(c => {
+          const cargoId = c.id.replace('chat_', '');
+          const associatedCargo = cargoes.find(item => item.id === cargoId) || acceptedCargoes.find(item => item.id === cargoId) || myCreatedCargoes.find(item => item.id === cargoId);
+          if (associatedCargo) {
+            return isDriver ? associatedCargo.ownerPhone : associatedCargo.driverPhone;
+          }
+          return null;
+        })
+        .filter(Boolean);
+
+      for (const rawPhone of phonesToFetch) {
+        if (!rawPhone) continue;
+        const phone = getCleanPhone(rawPhone);
+        try {
+          const res = await fetch(`${API_URL}/api/users/${phone}`);
+          if (res.ok) {
+            const userDataResult = await res.json();
+            // Check if online with 25-second buffer
+            const isOnlineNow = userDataResult.is_online && (new Date().getTime() - new Date(userDataResult.last_seen).getTime() < 25000);
+            
+            setProfileStatuses(prev => ({
+              ...prev,
+              [phone]: {
+                isOnline: isOnlineNow,
+                lastSeen: userDataResult.last_seen,
+                faceImage: userDataResult.face_image
+              }
+            }));
+          }
+        } catch (e) {}
+      }
+    };
+
+    syncPartnerStatuses();
+    const interval = setInterval(syncPartnerStatuses, 5000); // Check statuses every 5 seconds
+    return () => clearInterval(interval);
+  }, [chats]);
+
+  // Dynamic Driver Profile Lookup
+  const [driverProfiles, setDriverProfiles] = useState<{[phone: string]: any}>({});
+
+  // Dynamic Driver Profile Fetching Effect
+  useEffect(() => {
+    const fetchDriverProfiles = async () => {
+      const uniqueDriverPhones = Array.from(new Set(
+        myCreatedCargoes
+          .filter(c => c.driverPhone)
+          .map(c => getCleanPhone(c.driverPhone))
+      ));
+
+      for (const phone of uniqueDriverPhones) {
+        if (phone && !driverProfiles[phone]) {
+          try {
+            const res = await fetch(`${API_URL}/api/users/${phone}`);
+            if (res.ok) {
+              const driverData = await res.json();
+              setDriverProfiles(prev => ({
+                ...prev,
+                [phone]: {
+                  name: `${driverData.first_name || ''} ${driverData.last_name || ''}`.trim(),
+                  phone: driverData.phone_number,
+                  carNumber: driverData.car_number,
+                  carOwnerName: driverData.car_owner_name,
+                  carOwnerPhone: driverData.car_owner_phone,
+                  faceImage: driverData.face_image
+                }
+              }));
+            }
+          } catch (err) {
+            console.warn('Failed to fetch driver profile for phone:', phone, err);
+          }
+        }
+      }
+    };
+
+    if (myCreatedCargoes.length > 0) {
+      fetchDriverProfiles();
+    }
+  }, [myCreatedCargoes]);
+
+  // Driver Profile Mock Reviews
+  const [driverReviews] = useState([
+    { id: '1', author: 'Aziz Rahimov', rating: 5, text: 'Juda tez va ishonchli haydovchi, kelishilgan vaqtda yetib keldi. Rahmat!', date: 'Bugun, 14:30', isAnonymous: false },
+    { id: '2', author: 'Anonim', rating: 4, text: 'Yaxshi yetib keldi, lekin biroz kechikdi. Qolgan narsalari joyida.', date: 'Kecha, 09:15', isAnonymous: true },
+    { id: '3', author: 'Dilnoza Karimova', rating: 5, text: 'Yukimni ehtiyot qilib olib kelishdi. Barchaga tavsiya qilaman!', date: '12-May, 18:00', isAnonymous: false }
+  ]);
+
+  const parsePrice = (priceStr: string | null | undefined): number => {
+    if (!priceStr) return 0;
+    const digits = priceStr.replace(/\D/g, '');
+    return parseInt(digits, 10) || 0;
+  };
+
+  const getDriverWeeklyStats = () => {
+    const completedTrips = acceptedCargoes.filter(c => c.status === 'delivered_pending_confirm' || c.status === 'delivered');
+    const days = [
+      { d: 'Du', spent: 0 },
+      { d: 'Se', spent: 0 },
+      { d: 'Ch', spent: 0 },
+      { d: 'Pa', spent: 0 },
+      { d: 'Ju', spent: 0 },
+      { d: 'Sh', spent: 0 },
+      { d: 'Ya', spent: 0 }
+    ];
+
+    completedTrips.forEach(cargo => {
+      const dateObj = new Date(cargo.rawDate);
+      const dayIndex = (dateObj.getDay() + 6) % 7; // Monday = 0, Sunday = 6
+      const price = parsePrice(cargo.price);
+      if (dayIndex >= 0 && dayIndex < 7) {
+        days[dayIndex].spent += price;
+      }
+    });
+
+    return days;
+  };
+
+  const getDriverCategoryStats = () => {
+    const completedTrips = acceptedCargoes.filter(c => c.status === 'delivered_pending_confirm' || c.status === 'delivered');
+    const stats = {
+      yengil: { count: 0, total: 0 },
+      orta: { count: 0, total: 0 },
+      ogir: { count: 0, total: 0 }
+    };
+
+    completedTrips.forEach(cargo => {
+      const price = parsePrice(cargo.price);
+      const weight = cargo.weight;
+      if (weight === 'Yengil') {
+        stats.yengil.count += 1;
+        stats.yengil.total += price;
+      } else if (weight === "O'rta" || weight === "O’rta" || weight === "O`rta") {
+        stats.orta.count += 1;
+        stats.orta.total += price;
+      } else if (weight === 'Og\'ir' || weight === 'Ogir') {
+        stats.ogir.count += 1;
+        stats.ogir.total += price;
+      } else {
+        stats.yengil.count += 1;
+        stats.yengil.total += price;
+      }
+    });
+
+    return stats;
+  };
+
   // User Order Form States
   const [fromCity, setFromCity] = useState('');
   const [toCity, setToCity] = useState('');
   const [cargoType, setCargoType] = useState('');
+  const [cargoWeightCategory, setCargoWeightCategory] = useState<'Yengil' | "O'rta" | "Og'ir">('Yengil');
+  const [showCargoCategoryDropdown, setShowCargoCategoryDropdown] = useState(false);
   const [cargoWeight, setCargoWeight] = useState('');
   const [proposedPrice, setProposedPrice] = useState('');
 
   // Interactive Chat Mockups
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const [chatMessageText, setChatMessageText] = useState('');
+  const [selectedChatMedia, setSelectedChatMedia] = useState<any[]>([]);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [chats, setChats] = useState([
     {
       id: 'support',
@@ -117,24 +482,8 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
         { id: '1', text: 'Assalomu alaykum! Tezkor Yukchi tizimiga xush kelibsiz!', isSender: false, time: '12:40' },
         { id: '2', text: 'Savollaringiz bo\'lsa, bemalol yozing!', isSender: false, time: '12:41' },
       ]
-    },
-    {
-      id: 'client_aziz',
-      name: 'Aziz Rahimov (Mijoz)',
-      avatar: '👤',
-      lastMessage: 'Akajon, yuk qayerga yetib keldi?',
-      time: 'Kecha',
-      unread: 0,
-      messages: [
-        { id: '1', text: 'Salom, yuklarimni bugun yuklab olishingiz mumkinmi?', isSender: false, time: 'Kecha, 15:30' },
-        { id: '2', text: 'Albatta, yo\'lga chiqyapman!', isSender: true, time: 'Kecha, 15:35' },
-        { id: '3', text: 'Akajon, yuk qayerga yetib keldi?', isSender: false, time: 'Kecha, 16:10' },
-      ]
     }
   ]);
-
-  // Determine user role dynamically
-  const isDriver = userData?.role === 'driver';
 
   // Advertising Carousel Slider States
   const [adIndex, setAdIndex] = useState(0);
@@ -142,43 +491,13 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
   const adWidth = width - 24; // Full horizontal width minus 2x12 padding (golden standard iOS-style screen edge spacing)
 
   const adSlides = [
-    { 
-      id: '1', 
-      title: "DUNYONING ISTALGAN", 
-      subtitle: "nuqtasiga jo'natma", 
-      phone: "🎧 1230", 
-      colors: ['#0A192F', '#0D305C', '#0E4985'] 
-    },
-    { 
-      id: '2', 
-      title: "TEZKOR VA XAVFSIZ", 
-      subtitle: "ishonchli haydovchilar guruhi", 
-      phone: "🛡️ 100% Shaffof", 
-      colors: ['#2E0854', '#4B108B', '#6719C2'] 
-    },
-    { 
-      id: '3', 
-      title: "ENG ARZON TARIFLAR", 
-      subtitle: "har qanday turdagi transport", 
-      phone: "📈 Doimiy aloqa", 
-      colors: ['#1C1C1E', '#2C2C2E', '#3A3A3C'] 
-    },
+    { id: '1', image: require('../../android/app/src/main/res/drawable/screen.png'), resize: 'cover' as const },
+    { id: '2', image: require('../../android/app/src/main/res/drawable/screen1.png'), resize: 'cover' as const }
   ];
 
   useEffect(() => {
-    let interval: any;
-    if (activeTab === 'Home' && !isDriver) {
-      interval = setInterval(() => {
-        setAdIndex((prevIndex) => {
-          const nextIndex = (prevIndex + 1) % adSlides.length;
-          adSliderRef.current?.scrollTo({ x: nextIndex * adWidth, animated: true });
-          return nextIndex;
-        });
-      }, 3000);
-    }
-    return () => {
-      if (interval) clearInterval(interval);
-    };
+    // Auto-scroll logic removed as per user request.
+    // The carousel is now entirely manual.
   }, [activeTab, isDriver, adWidth]);
 
   const handleAdScroll = (event: any) => {
@@ -191,7 +510,9 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
 
   // Automatically sync tabs on role switch to prevent navigation errors
   useEffect(() => {
-    setActiveTab('Home');
+    handleTabPress('Home');
+    setActiveTabUI('Home');
+    fetchCargoesFromSupabase();
   }, [userData?.role]);
 
   // Fetch cargoes from Express + MongoDB dynamically
@@ -206,39 +527,83 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
       const data = await res.json();
 
       if (data) {
-        // Map database columns to app keys
-        const mapped = data.map((item: any) => ({
-          id: item._id,
-          type: item.cargo_type,
-          weight: item.cargo_weight,
-          routeFrom: item.from_city,
-          routeTo: item.to_city,
-          price: item.proposed_price,
-          date: 'Bugun',
-          icon: '📦',
-          owner: 'Mijoz',
-          ownerPhone: item.client_phone,
-          status: item.status || 'pending',
-          driverName: item.driver_name,
-          driverPhone: item.driver_phone,
+        const myPhone = userData?.phoneNumber || userData?.carOwnerPhone || localUserPhone || '';
+        const cleanMyPhone = getCleanPhone(myPhone);
+        const myFirstName = userData?.firstName || '';
+        const myLastName = userData?.lastName || '';
+        const myName = `${myFirstName} ${myLastName}`.trim();
+
+        // 🚀 Dynamic client-side profile pre-fetching
+        const uniquePhones = Array.from(new Set(data.map((item: any) => item.client_phone).filter(Boolean)));
+        const clientProfiles: {[phone: string]: { firstName: string, lastName: string }} = {};
+        
+        await Promise.all(uniquePhones.map(async (phone: any) => {
+          try {
+            const clean = getCleanPhone(phone);
+            const res = await fetch(`${API_URL}/api/users/${clean}`);
+            if (res.ok) {
+              const u = await res.json();
+              clientProfiles[clean] = {
+                firstName: u.first_name || '',
+                lastName: u.last_name || ''
+              };
+            }
+          } catch (e) {
+            // ignore fetch errors
+          }
         }));
+
+        const mapped = data.map((item: any) => {
+          const cleanOwnerPhone = getCleanPhone(item.client_phone);
+          const isMe = !isDriver && (cleanOwnerPhone === cleanMyPhone);
+          
+          const fetchedProfile = clientProfiles[cleanOwnerPhone];
+          const dbFirstName = fetchedProfile?.firstName || item.client_first_name || '';
+          const dbLastName = fetchedProfile?.lastName || item.client_last_name || '';
+          const dbFullName = `${dbFirstName} ${dbLastName}`.trim() || item.client_name || 'Mijoz';
+
+          return {
+            id: item._id,
+            type: item.cargo_type,
+            weight: item.cargo_weight,
+            routeFrom: item.from_city,
+            routeTo: item.to_city,
+            price: item.proposed_price,
+            date: item.createdAt ? new Date(item.createdAt).toLocaleString('uz-UZ', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'Bugun',
+            rawDate: item.updatedAt || item.createdAt || new Date().toISOString(),
+            icon: '📦',
+            owner: 'Mijoz',
+            ownerPhone: item.client_phone,
+            clientName: isMe ? (myName || dbFullName) : dbFullName,
+            clientFirstName: isMe ? (myFirstName || "Mijoz") : (dbFirstName || "Mijoz"),
+            clientLastName: isMe ? myLastName : dbLastName,
+            driverFirstName: item.driver_first_name || item.driver_name || "Haydovchi",
+            driverLastName: item.driver_last_name || "",
+            status: item.status || 'pending',
+            driverName: item.driver_name,
+            driverPhone: item.driver_phone,
+            reviewRating: item.review_rating,
+            reviewText: item.review_text,
+            reviewIsAnonymous: item.review_is_anonymous || false,
+          };
+        });
 
         // Update list for drivers (available/pending cargoes)
         setCargoes(mapped.filter((c: any) => c.status === 'pending'));
 
         // Update list for clients (only their cargoes)
-        const myPhone = userData?.carOwnerPhone || userData?.phoneNumber || '';
-        const myName = `${userData?.firstName || ''} ${userData?.lastName || ''}`.trim();
-        
-        setMyCreatedCargoes(mapped.filter((c: any) => 
-          c.ownerPhone === myPhone || c.owner === myName
-        ));
+
+        setMyCreatedCargoes(mapped.filter((c: any) => {
+          const cleanOwnerPhone = getCleanPhone(c.ownerPhone);
+          return (cleanOwnerPhone && cleanOwnerPhone === cleanMyPhone) || (c.clientName && c.clientName === myName);
+        }));
 
         // Update list for driver accepted cargoes
-        setAcceptedCargoes(mapped.filter((c: any) => 
-          (c.status === 'transit' || c.status === 'accepted' || c.status === 'delivered') && 
-          (c.driverPhone === myPhone)
-        ));
+        setAcceptedCargoes(mapped.filter((c: any) => {
+          const cleanDriverPhone = getCleanPhone(c.driverPhone);
+          return (c.status === 'transit' || c.status === 'accepted' || c.status === 'delivered_pending_confirm' || c.status === 'delivered') && 
+            (cleanDriverPhone && cleanDriverPhone === cleanMyPhone);
+        }));
       }
     } catch (err) {
       console.error('Fetch cargoes exception:', err);
@@ -252,16 +617,35 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
     fetchCargoesFromSupabase();
   }, [activeTab]);
 
-  // Tab definitions for each role
+  // Dynamically listen for soft keyboard show/hide events to support perfect layout alignment
+  useEffect(() => {
+    const showSubscription = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
+      (e) => {
+        setKeyboardHeight(e.endCoordinates.height);
+      }
+    );
+    const hideSubscription = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
+      () => {
+        setKeyboardHeight(0);
+      }
+    );
+
+    return () => {
+      showSubscription.remove();
+      hideSubscription.remove();
+    };
+  }, []);
   const tabs = isDriver ? [
     { name: 'Home', label: 'Asosiy', icon: Home },
     { name: 'Cargoes', label: 'Yuklar', icon: ClipboardList },
-    { name: 'MyCargoes', label: 'Qabul qilganlarim', icon: Package },
+    { name: 'MyCargoes', label: 'Olingan', icon: Package },
     { name: 'Chat', label: 'Chat', icon: MessageCircle },
     { name: 'Settings', label: 'Sozlamalar', icon: Settings },
   ] : [
     { name: 'Home', label: 'Bosh menyu', icon: Home },
-    { name: 'Order', label: 'Buyurtma', icon: ClipboardList },
+    { name: 'MyCargoes', label: 'Buyurtma', icon: ClipboardList },
     { name: 'Chat', label: 'Chat', icon: MessageCircle },
     { name: 'Driver', label: 'Haydovchi', icon: Car },
     { name: 'Settings', label: 'Sozlamalar', icon: Settings },
@@ -284,13 +668,38 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
     }
   };
 
+  const toggleOrderForm = (show: boolean) => {
+    if (show) {
+      setShowOrderForm(true);
+      Animated.timing(orderSlideAnim, {
+        toValue: 0,
+        duration: 450, // Slower animation
+        useNativeDriver: true,
+      }).start();
+    } else {
+      Animated.timing(orderSlideAnim, {
+        toValue: height,
+        duration: 350,
+        useNativeDriver: true,
+      }).start(() => setShowOrderForm(false));
+    }
+  };
+
   const tabScale = useRef(new Animated.Value(1)).current;
 
   const handleTabPress = (tabName: string) => {
     if (tabName === 'Settings') {
       toggleSettings(true);
     } else {
-      setActiveTab(tabName);
+      const index = tabs.findIndex(t => t.name === tabName);
+      Animated.spring(menuIndicatorAnim, {
+        toValue: index,
+        useNativeDriver: true,
+        friction: 8,
+        tension: 60,
+      }).start();
+
+      setActiveTabUI(tabName); 
       tabScale.setValue(0.75);
       Animated.spring(tabScale, {
         toValue: 1,
@@ -298,6 +707,9 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
         tension: 50,
         useNativeDriver: true,
       }).start();
+      
+      // Removed the setTimeout to eliminate "zadeshka" (delay)
+      setActiveTab(tabName);
     }
   };
 
@@ -305,8 +717,8 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
   const handleAcceptCargo = async (cargo: any) => {
     setIsLoadingCargoes(true);
     try {
-      const myPhone = userData?.carOwnerPhone || userData?.phoneNumber || '';
-      const myName = `${userData?.firstName || 'Mehmon'} ${userData?.lastName || ''}`.trim();
+      const myPhone = userData?.phoneNumber || userData?.carOwnerPhone || '';
+      const myName = `${userData?.firstName || ''} ${userData?.lastName || ''}`.trim();
 
       const response = await fetch(`${API_URL}/api/cargoes/${cargo.id}`, {
         method: 'PUT',
@@ -334,24 +746,24 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
     }
   };
 
-  // Driver action: Complete a cargo delivery
+  // Driver action: Complete a cargo delivery (Pending Client Confirmation)
   const handleDeliverCargo = async (id: string) => {
     setIsLoadingCargoes(true);
     try {
       const response = await fetch(`${API_URL}/api/cargoes/${id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: 'delivered' })
+        body: JSON.stringify({ status: 'delivered_pending_confirm' })
       });
 
       if (!response.ok) {
-        Alert.alert('Xatolik', 'Yetkazib berishni tasdiqlashda xatolik yuz berdi.');
+        Alert.alert('Xatolik', 'Yukni topshirishda xatolik yuz berdi.');
         return;
       }
 
       await fetchCargoesFromSupabase();
 
-      setSuccessMessage('Yuk muvaffaqiyatli yetkazib berildi! Tabriklaymiz, bugungi daromadingiz hisobga qo\'shildi!');
+      setSuccessMessage('Yukni topshirganingiz tasdiqlandi!\nMijoz "Qabul qildim" tugmasini bosishi kutilmoqda.');
       setShowSuccessAlert(true);
     } catch (err) {
       console.error('Deliver cargo error:', err);
@@ -360,17 +772,78 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
     }
   };
 
+  // Client action: Open Review Modal when clicking "Qabul qildim"
+  const handleConfirmDelivery = (cargo: any) => {
+    setCargoToReview(cargo);
+    setReviewRating(5);
+    setReviewText('');
+    setReviewIsAnonymous(false);
+    setReviewModalVisible(true);
+  };
+
+  // Client action: Pick a real photo for the review
+  const handlePickReviewImage = async () => {
+    try {
+      const result = await launchImageLibrary({
+        mediaType: 'photo',
+        quality: 0.8,
+      });
+
+      if (result.assets && result.assets.length > 0) {
+        setSelectedReviewImage(result.assets[0].uri || null);
+      }
+    } catch (err) {
+      console.warn('Review image selection error:', err);
+    }
+  };
+
+  // Client action: Submit Review and finalize delivery
+  const handleSubmitReview = async () => {
+    if (!cargoToReview) return;
+    
+    setIsLoadingCargoes(true);
+    try {
+      // Finalize status to 'delivered'
+      const response = await fetch(`${API_URL}/api/cargoes/${cargoToReview.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ 
+          status: 'delivered',
+          review_rating: reviewRating,
+          review_text: reviewText,
+          review_is_anonymous: reviewIsAnonymous
+        })
+      });
+
+      if (!response.ok) {
+        Alert.alert('Xatolik', 'Tasdiqlashda xatolik yuz berdi.');
+        return;
+      }
+
+      await fetchCargoesFromSupabase();
+      
+      setReviewModalVisible(false);
+      setSelectedReviewImage(null);
+      setSuccessMessage('Yuk muvaffaqiyatli qabul qilindi!\nSharhingiz uchun rahmat.');
+      setShowSuccessAlert(true);
+    } catch (err) {
+      console.error('Submit review error:', err);
+    } finally {
+      setIsLoadingCargoes(false);
+    }
+  };
+
   // User action: Post a new cargo order
   const handleCreateOrder = async () => {
-    if (!fromCity || !toCity || !cargoType || !cargoWeight || !proposedPrice) {
+    if (!fromCity || !toCity || !cargoType || !cargoWeightCategory || !proposedPrice) {
       Alert.alert('Ogohlantirish', 'Iltimos, barcha maydonlarni to\'ldiring!');
       return;
     }
 
     setIsLoadingCargoes(true);
     try {
-      const myPhone = userData?.carOwnerPhone || userData?.phoneNumber || '+998 (90) 000-00-00';
-      const myName = `${userData?.firstName || 'Mehmon'} ${userData?.lastName || ''}`.trim();
+      const myPhone = userData?.phoneNumber || userData?.carOwnerPhone || '';
+      const myName = `${userData?.firstName || ''} ${userData?.lastName || ''}`.trim();
 
       const response = await fetch(`${API_URL}/api/cargoes`, {
         method: 'POST',
@@ -379,9 +852,10 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
           from_city: fromCity,
           to_city: toCity,
           cargo_type: cargoType,
-          cargo_weight: cargoWeight,
+          cargo_weight: cargoWeightCategory,
           proposed_price: `${proposedPrice} so'm`,
           client_phone: myPhone,
+          client_name: myName,
           status: 'pending'
         })
       });
@@ -395,8 +869,8 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
       setFromCity('');
       setToCity('');
       setCargoType('');
-      setCargoWeight('');
       setProposedPrice('');
+      setCargoWeightCategory('Yengil');
 
       await fetchCargoesFromSupabase();
 
@@ -442,19 +916,129 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
 
 
 
-  // Shared action: Send message in chat
-  const handleSendMessage = () => {
-    if (!chatMessageText.trim() || !activeChatId) return;
+  // Start or open a chat room dynamically about a specific cargo
+  const handleStartChat = (cargo: any) => {
+    if (!cargo) return;
 
+    const chatId = `chat_${cargo.id}`;
+    const partnerPhone = isDriver ? cargo.ownerPhone : cargo.driverPhone;
+    const partnerName = isDriver 
+      ? (`${cargo.clientFirstName || ''} ${cargo.clientLastName || ''}`.trim() || 'Mijoz') 
+      : (`${cargo.driverFirstName || ''} ${cargo.driverLastName || ''}`.trim() || 'Haydovchi');
+    const partnerAvatar = isDriver ? '👤' : '👨‍✈️';
+
+    // Check if the chat already exists
+    const chatExists = chats.some(c => c.id === chatId);
+
+    if (!chatExists) {
+      const newChatItem = {
+        id: chatId,
+        name: partnerName,
+        phone: partnerPhone,
+        avatar: partnerAvatar,
+        lastMessage: 'Suhbatni boshlang...',
+        time: 'Hozir',
+        unread: 0,
+        messages: [
+          { 
+            id: 'welcome', 
+            text: `Assalomu alaykum! "${cargo.type}" yuki bo'yicha shaxsiy suhbatga xush kelibsiz!`, 
+            isSender: false, 
+            time: 'Hozir' 
+          }
+        ]
+      };
+      setChats(prev => [newChatItem, ...prev]);
+    }
+
+    // Set as active chat and navigate to the Chat tab
+    setActiveChatId(chatId);
+    handleTabPress('Chat');
+  };
+
+  // Select image/video for chat thread (up to 4)
+  const handlePickChatMedia = async () => {
+    if (selectedChatMedia.length >= 4) {
+      Alert.alert('Ogohlantirish', 'Maksimal 4 tagacha rasm yoki video yuborishingiz mumkin!');
+      return;
+    }
+
+    try {
+      const result = await launchImageLibrary({
+        mediaType: 'mixed', // allows photos & videos
+        quality: 0.8,
+      });
+
+      if (result.assets && result.assets.length > 0) {
+        const picked = result.assets.map(asset => ({
+          uri: asset.uri,
+          type: asset.type?.startsWith('video') || asset.duration ? 'video' : 'photo'
+        }));
+        
+        // Append up to remaining capacity
+        const remaining = 4 - selectedChatMedia.length;
+        setSelectedChatMedia(prev => [...prev, ...picked.slice(0, remaining)]);
+      }
+    } catch (err) {
+      console.warn('Chat media selection error:', err);
+    }
+  };
+
+  // Shared action: Send message in chat with backend database persistence
+  const handleSendMessage = async () => {
+    if ((!chatMessageText.trim() && selectedChatMedia.length === 0) || !activeChatId) return;
+
+    const myPhoneNum = userData?.phoneNumber || userData?.carOwnerPhone || localUserPhone || '';
+    if (!myPhoneNum) return;
+    const cleanMyPhone = getCleanPhone(myPhoneNum);
+    const cleanMyName = `${userData?.firstName || ''} ${userData?.lastName || ''}`.trim() || 'Foydalanuvchi';
+
+    // Find the partner's info from the active chat
+    const currentChat = chats.find(c => c.id === activeChatId);
+    let partnerPhone = '';
+    let partnerName = '';
+
+    if (activeChatId === 'support') {
+      partnerPhone = 'support';
+      partnerName = 'Tezkor Qo\'llab-quvvatlash';
+    } else {
+      // Try to read directly from the chat object state (which holds the partner's phone & name)
+      if (currentChat && currentChat.phone && currentChat.phone !== 'unknown') {
+        partnerPhone = currentChat.phone;
+        partnerName = currentChat.name;
+      } else {
+        // Fallback to determine from local cargoes if not present in chat state
+        const cargoId = activeChatId.replace('chat_', '');
+        const associatedCargo = cargoes.find(c => c.id === cargoId) || acceptedCargoes.find(c => c.id === cargoId) || myCreatedCargoes.find(c => c.id === cargoId);
+        if (associatedCargo) {
+          partnerPhone = isDriver ? associatedCargo.ownerPhone : associatedCargo.driverPhone;
+          partnerName = isDriver ? associatedCargo.clientName : associatedCargo.driverName;
+        } else if (currentChat) {
+          partnerName = currentChat.name;
+          partnerPhone = 'unknown';
+        }
+      }
+    }
+
+    const textToSend = chatMessageText.trim();
+    const mediaToSend = [...selectedChatMedia];
+
+    // Optimistically update local UI state first for instant response
     setChats(prev => prev.map(c => {
       if (c.id === activeChatId) {
         const updatedMessages = [
           ...c.messages,
-          { id: Date.now().toString(), text: chatMessageText.trim(), isSender: true, time: 'Hozir' }
+          { 
+            id: Date.now().toString(), 
+            text: textToSend, 
+            isSender: true, 
+            time: 'Hozir',
+            media: mediaToSend
+          }
         ];
         return {
           ...c,
-          lastMessage: chatMessageText.trim(),
+          lastMessage: textToSend || (mediaToSend.length > 0 ? '📷 Rasm/Video yuborildi' : 'Xabar'),
           time: 'Hozir',
           messages: updatedMessages
         };
@@ -463,24 +1047,51 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
     }));
 
     setChatMessageText('');
+    setSelectedChatMedia([]);
     Keyboard.dismiss();
 
-    // Auto support response after 1.5 seconds
+    try {
+      // POST message to backend
+      await fetch(`${API_URL}/api/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chatId: activeChatId,
+          senderPhone: cleanMyPhone,
+          senderName: cleanMyName,
+          receiverPhone: getCleanPhone(partnerPhone),
+          receiverName: partnerName || 'Sherik',
+          text: textToSend,
+          media: mediaToSend
+        })
+      });
+
+      // Re-sync messages instantly
+      await syncChatMessages();
+    } catch (err) {
+      console.warn('Post message error:', err);
+    }
+
+    // Auto support response after 1.5 seconds if active chat is support
     if (activeChatId === 'support') {
-      setTimeout(() => {
-        setChats(prev => prev.map(c => {
-          if (c.id === 'support') {
-            return {
-              ...c,
-              lastMessage: 'Sizning xabaringiz qabul qilindi. Tez orada operator javob beradi!',
-              messages: [
-                ...c.messages,
-                { id: (Date.now() + 1).toString(), text: 'Sizning xabaringiz qabul qilindi. Tez orada operator javob beradi!', isSender: false, time: 'Hozir' }
-              ]
-            };
-          }
-          return c;
-        }));
+      setTimeout(async () => {
+        try {
+          await fetch(`${API_URL}/api/messages`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              chatId: 'support',
+              senderPhone: 'support',
+              senderName: 'Tezkor Qo\'llab-quvvatlash',
+              receiverPhone: cleanMyPhone,
+              receiverName: cleanMyName,
+              text: 'Sizning xabaringiz qabul qilindi. Tez orada operator javob beradi!'
+            })
+          });
+          await syncChatMessages();
+        } catch (e) {
+          console.warn('Support auto-respond error:', e);
+        }
       }, 1500);
     }
   };
@@ -527,130 +1138,38 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
           <ScrollView 
             contentContainerStyle={{ paddingTop: 0, paddingBottom: 140 }} 
             showsVerticalScrollIndicator={false}
-            stickyHeaderIndices={!isDriver ? [0] : undefined}
+            stickyHeaderIndices={[0]}
           >
-            {!isDriver && (
-              <View style={[styles.clientStickyHeader, { paddingTop: insets.top + 10 }]}>
-                <View style={styles.clientAvatarBlockRow}>
-                  {/* Circular Avatar */}
-                  <View style={styles.clientAvatarCircle}>
+            <View style={[styles.clientStickyHeader, { paddingTop: insets.top + 10 }]}>
+              <View style={styles.clientAvatarBlockRow}>
+                {/* Circular Avatar */}
+                <View style={styles.clientAvatarCircle}>
+                  {isDriver ? (
+                    <Car color="#8E5BDC" size={18} strokeWidth={2.5} />
+                  ) : (
                     <User color="#8E5BDC" size={18} strokeWidth={2.5} />
-                  </View>
-                  <View style={styles.clientInfoColumn}>
-                    <Text style={styles.clientPhoneText}>
-                      {formatPhoneNumber(userData?.phoneNumber)}
+                  )}
+                </View>
+                <View style={styles.clientInfoColumn}>
+                  <Text style={styles.clientPhoneText}>
+                    {formatPhoneNumber(userData?.phoneNumber)}
+                  </Text>
+                  <View style={styles.clientActiveStatusRow}>
+                    <View style={styles.clientActiveStatusDot} />
+                    <Text style={styles.clientActiveStatusText}>
+                      {isDriver ? 'Haydovchi • Faol' : 'Foydalanuvchi • Faol'}
                     </Text>
-                    <View style={styles.clientActiveStatusRow}>
-                      <View style={styles.clientActiveStatusDot} />
-                      <Text style={styles.clientActiveStatusText}>Foydalanuvchi • Faol</Text>
-                    </View>
                   </View>
                 </View>
               </View>
-            )}
+            </View>
 
             {/* DRIVER SPECIAL DASHBOARD */}
             {isDriver ? (
-              <View style={{ paddingHorizontal: 24, paddingTop: 19 }}>
-                {/* Header profile welcome block */}
-                <View style={styles.welcomeBlock}>
-                  <View>
-                    <Text style={styles.welcomeSubtitle}>Xush kelibsiz 👋</Text>
-                    <Text style={styles.welcomeTitle}>{userData?.firstName || 'Mehmon'} {userData?.lastName || ''}</Text>
-                  </View>
-                  <View style={styles.welcomeBadge}>
-                    <Text style={styles.badgeText}>HAYDOVCHI</Text>
-                  </View>
-                </View>
-
-                {/* Online Offline status picker */}
-                <TouchableOpacity 
-                  style={[styles.statusCard, isOnline ? styles.statusCardOnline : styles.statusCardOffline]}
-                  activeOpacity={0.8}
-                  onPress={() => setIsOnline(!isOnline)}
-                >
-                  <View style={styles.statusRow}>
-                    <View style={[styles.statusDot, { backgroundColor: isOnline ? '#34C759' : '#FF3B30' }]} />
-                    <Text style={styles.statusLabel}>
-                      Holatingiz: {isOnline ? 'Tizimda onlayn (FAOL)' : 'Oflayn (DAM OLISH)'}
-                    </Text>
-                  </View>
-                  <Text style={styles.statusHelper}>O'zgartirish uchun bosing</Text>
-                </TouchableOpacity>
-
-                {/* Grid stats summary cards */}
-                <View style={styles.statsGrid}>
-                  <TouchableOpacity 
-                    style={styles.statsCard} 
-                    activeOpacity={0.7}
-                    onPress={() => setShowEarningsModal(true)}
-                  >
-                    <View style={[styles.statsIconBox, { backgroundColor: '#FFF9E6' }]}>
-                      <TrendingUp color="#FF9500" size={24} />
-                    </View>
-                    <Text style={styles.statsValue}>0 UZS</Text>
-                    <Text style={styles.statsLabelMini}>Bugungi daromad</Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity 
-                    style={styles.statsCard} 
-                    activeOpacity={0.7}
-                    onPress={() => setShowTripsModal(true)}
-                  >
-                    <View style={[styles.statsIconBox, { backgroundColor: '#EFEFF4' }]}>
-                      <Package color="#8E5BDC" size={24} />
-                    </View>
-                    <Text style={styles.statsValue}>0 ta</Text>
-                    <Text style={styles.statsLabelMini}>Jami safarlar</Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity 
-                    style={styles.statsCard} 
-                    activeOpacity={0.7}
-                    onPress={() => setShowRatingModal(true)}
-                  >
-                    <View style={[styles.statsIconBox, { backgroundColor: '#E1F5FE' }]}>
-                      <Star color="#0288D1" size={24} />
-                    </View>
-                    <Text style={styles.statsValue}>0.0 ⭐</Text>
-                    <Text style={styles.statsLabelMini}>Haydovchi reytingi</Text>
-                  </TouchableOpacity>
-                </View>
-
-                {/* Driver information card */}
-                <View style={styles.premiumCard}>
-                  <LinearGradient colors={['#8E5BDC', '#5856D6']} style={StyleSheet.absoluteFill} />
-                  <Text style={styles.premiumCardTitle}>Transport Ma'lumotlari</Text>
-                  <View style={styles.plateContainer}>
-                    <Text style={styles.plateLabel}>Davlat raqami:</Text>
-                    <View style={styles.plateBox}>
-                      <Text style={styles.plateValue}>{userData?.carNumber || '10 | A201AE'}</Text>
-                    </View>
-                  </View>
-                  <Text style={styles.premiumCardDesc}>
-                    Ega: {userData?.carOwnerName || 'Siz o\'zingiz'}{'\n'}
-                    Telefon: {userData?.carOwnerPhone || userData?.firstName || 'Mavjud emas'}
-                  </Text>
-                </View>
-                
-                {/* Active orders hot zones */}
-                <View style={styles.sectionHeader}>
-                  <Text style={styles.sectionTitle}>Talab yuqori hududlar</Text>
-                </View>
-                <View style={styles.zoneCard}>
-                  <Text style={styles.zoneText}>📍 Chilonzor tumani — <Text style={styles.zoneTextHighlight}>12 ta faol yuk</Text></Text>
-                  <View style={styles.divider} />
-                  <Text style={styles.zoneText}>📍 Yunusobod tumani — <Text style={styles.zoneTextHighlight}>8 ta faol yuk</Text></Text>
-                  <View style={styles.divider} />
-                  <Text style={styles.zoneText}>📍 Sergeli tumani — <Text style={styles.zoneTextHighlight}>15 ta faol yuk</Text></Text>
-                </View>
-              </View>
-            ) : (
-              /* USER SPECIAL DASHBOARD - COMPACT iOS PREMIUM HEADER & BONUS CENTER */
               <View style={{ flex: 1, paddingHorizontal: 12, paddingTop: 12 }}>
-
-                {/* 1. ADVERTISING CAROUSEL BANNER SLIDER (Auto-rotating & Hand-swipeable) */}
-                <View style={styles.adSliderContainer}>
+                
+                {/* 1. ADVERTISING CAROUSEL BANNER SLIDER (Shared from Client) */}
+                <View style={[styles.adSliderContainer, { height: 180, marginBottom: 24 }]}>
                   <ScrollView
                     ref={adSliderRef}
                     horizontal
@@ -660,28 +1179,185 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
                     scrollEventThrottle={16}
                     snapToInterval={adWidth}
                     decelerationRate="fast"
-                    style={{ width: adWidth }}
+                    style={{ width: adWidth, height: 180 }}
                   >
                     {adSlides.map((slide) => (
-                      <View key={slide.id} style={[styles.adSlide, { width: adWidth }]}>
-                        <LinearGradient
-                          colors={slide.colors}
-                          start={{ x: 0, y: 0 }}
-                          end={{ x: 1, y: 1 }}
-                          style={StyleSheet.absoluteFillObject}
+                      <TouchableOpacity key={slide.id} activeOpacity={0.9} style={[styles.adSlide, { width: adWidth, height: 180, padding: 0, overflow: 'hidden', backgroundColor: '#E5E5EA', borderRadius: 24 }]}>
+                        <Image 
+                          source={slide.image} 
+                          style={{ width: '100%', height: '100%', resizeMode: slide.resize }} 
                         />
-                        <View style={styles.adSlideContent}>
-                          <Text style={styles.adSlideTitle}>{slide.title}</Text>
-                          <Text style={styles.adSlideSubtitle}>{slide.subtitle}</Text>
-                          
-                          <View style={styles.adSlideFooter}>
-                            <View style={styles.adPhoneBadge}>
-                              <Phone color="#FFFFFF" size={10} style={{ marginRight: 4 }} />
-                              <Text style={styles.adPhoneText}>{slide.phone}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+                  <View style={styles.adPagination}>
+                    {adSlides.map((_, index) => (
+                      <View key={index} style={[styles.adDot, adIndex === index ? styles.adDotActive : styles.adDotInactive]} />
+                    ))}
+                  </View>
+                </View>
+
+                {/* 2. WEEKLY EARNINGS CHART (7 KUNLIK DAROMAD) */}
+                <View style={{ marginBottom: 24 }}>
+                  <Text style={styles.dashboardSectionTitle}>7 kunlik daromad</Text>
+                  <View style={styles.chartCard}>
+                    <View style={styles.chartBarsContainer}>
+                      {(() => {
+                        const weeklyData = getDriverWeeklyStats();
+                        const maxVal = Math.max(...weeklyData.map(d => d.spent), 100000); // Prevent divide by zero
+
+                        return weeklyData.map((item, i) => {
+                          const heightPercent = maxVal > 0 ? (item.spent / maxVal) * 100 : 0;
+                          return (
+                            <View key={i} style={styles.chartBarCol}>
+                              <View style={styles.chartBarBg}>
+                                {item.spent > 0 ? (
+                                  <View style={[styles.chartBarFill, { height: `${Math.max(heightPercent, 10)}%`, backgroundColor: '#34C759' }]} />
+                                ) : (
+                                  <View style={{ height: 4, width: 8, borderRadius: 4, backgroundColor: '#E5E5EA', position: 'absolute', bottom: 0 }} />
+                                )}
+                              </View>
+                              <Text style={styles.chartBarLabel}>{item.d}</Text>
+                              {item.spent > 0 && (
+                                <Text style={{ fontSize: 8, fontWeight: '700', color: '#34C759', position: 'absolute', top: -14, textAlign: 'center', width: 45 }}>
+                                  {Math.round(item.spent / 1000)}k
+                                </Text>
+                              )}
+                            </View>
+                          );
+                        });
+                      })()}
+                    </View>
+                  </View>
+                </View>
+
+                {/* 3. EARNINGS BREAKDOWN BY CARGO WEIGHT */}
+                <View style={{ marginBottom: 24 }}>
+                  <Text style={styles.dashboardSectionTitle}>Yuk toifalari bo'yicha daromad</Text>
+                  <View style={{ gap: 12 }}>
+                    {(() => {
+                      const stats = getDriverCategoryStats();
+                      return (
+                        <>
+                          <View style={styles.weightStatCard}>
+                            <View style={[styles.weightStatIcon, { backgroundColor: '#34C7591A' }]}>
+                              <Package color="#34C759" size={20} />
+                            </View>
+                            <View style={{ flex: 1 }}>
+                              <Text style={styles.weightStatTitle}>Yengil yuklar (0-1t)</Text>
+                              <Text style={styles.weightStatDesc}>{stats.yengil.count} ta yetkazilgan</Text>
+                            </View>
+                            <Text style={styles.weightStatPrice}>
+                              {stats.yengil.total.toLocaleString('uz-UZ').replace(/,/g, ' ')} UZS
+                            </Text>
+                          </View>
+
+                          <View style={styles.weightStatCard}>
+                            <View style={[styles.weightStatIcon, { backgroundColor: '#FFCC001A' }]}>
+                              <Package color="#FFCC00" size={20} />
+                            </View>
+                            <View style={{ flex: 1 }}>
+                              <Text style={styles.weightStatTitle}>O'rta yuklar (1-5t)</Text>
+                              <Text style={styles.weightStatDesc}>{stats.orta.count} ta yetkazilgan</Text>
+                            </View>
+                            <Text style={styles.weightStatPrice}>
+                              {stats.orta.total.toLocaleString('uz-UZ').replace(/,/g, ' ')} UZS
+                            </Text>
+                          </View>
+
+                          <View style={styles.weightStatCard}>
+                            <View style={[styles.weightStatIcon, { backgroundColor: '#FF3B301A' }]}>
+                              <Package color="#FF3B30" size={20} />
+                            </View>
+                            <View style={{ flex: 1 }}>
+                              <Text style={styles.weightStatTitle}>Og'ir yuklar (5+t)</Text>
+                              <Text style={styles.weightStatDesc}>{stats.ogir.count} ta yetkazilgan</Text>
+                            </View>
+                            <Text style={styles.weightStatPrice}>
+                              {stats.ogir.total.toLocaleString('uz-UZ').replace(/,/g, ' ')} UZS
+                            </Text>
+                          </View>
+                        </>
+                      );
+                    })()}
+                  </View>
+                </View>
+
+                {/* 4. DRIVER REVIEWS FROM CLIENTS */}
+                <View style={{ marginBottom: 24 }}>
+                  <Text style={styles.dashboardSectionTitle}>Mijozlar sharhlari</Text>
+                  <View style={{ gap: 12 }}>
+                    {(() => {
+                      const realReviews = acceptedCargoes.filter(c => c.reviewText && c.reviewText.trim().length > 0);
+                      
+                      if (realReviews.length === 0) {
+                        return (
+                          <View style={{ padding: 20, alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 24, borderWidth: 1, borderColor: '#F2F2F7' }}>
+                            <Text style={{ fontSize: 32, marginBottom: 8 }}>⭐️</Text>
+                            <Text style={{ fontSize: 14, fontWeight: '700', color: '#1C1C1E', textAlign: 'center' }}>Hozircha sharhlar yo'q</Text>
+                            <Text style={{ fontSize: 12, color: '#8E8E93', textAlign: 'center', marginTop: 4 }}>Siz topshirgan yuklar bo'yicha mijozlar sharhlari shu yerda ko'rinadi.</Text>
+                          </View>
+                        );
+                      }
+
+                      return realReviews.map((cargo) => (
+                        <View key={cargo.id} style={styles.reviewCard}>
+                          <View style={styles.reviewHeader}>
+                            <View style={styles.reviewAvatar}>
+                              <Text style={{ fontSize: 16 }}>{cargo.reviewIsAnonymous ? '🕵️' : '👤'}</Text>
+                            </View>
+                            <View style={{ flex: 1 }}>
+                              <Text style={styles.reviewAuthor}>
+                                {cargo.reviewIsAnonymous ? 'Anonim mijoz' : cargo.clientName}
+                              </Text>
+                              <Text style={styles.reviewDate}>{cargo.date || 'Yaqinda'}</Text>
+                            </View>
+                            <View style={styles.reviewStars}>
+                              {[1, 2, 3, 4, 5].map(s => (
+                                <Star 
+                                  key={s} 
+                                  color={s <= (cargo.reviewRating || 5) ? '#FFCC00' : '#E5E5EA'} 
+                                  size={14} 
+                                  fill={s <= (cargo.reviewRating || 5) ? '#FFCC00' : 'none'} 
+                                />
+                              ))}
                             </View>
                           </View>
+                          <Text style={styles.reviewText}>{cargo.reviewText}</Text>
+                          <Text style={{ fontSize: 11, color: '#8E8E93', fontWeight: '500', marginTop: 8, fontStyle: 'italic' }}>
+                            Yuk toifasi: {cargo.type} ({cargo.routeFrom} ➔ {cargo.routeTo})
+                          </Text>
                         </View>
-                      </View>
+                      ));
+                    })()}
+                  </View>
+                </View>
+
+              </View>
+            ) : (
+              /* USER SPECIAL DASHBOARD - COMPACT iOS PREMIUM HEADER & BONUS CENTER */
+              <View style={{ flex: 1, paddingHorizontal: 12, paddingTop: 12 }}>
+
+                {/* 1. ADVERTISING CAROUSEL BANNER SLIDER (Auto-rotating & Hand-swipeable) */}
+                <View style={[styles.adSliderContainer, { height: 180, marginBottom: 24 }]}>
+                  <ScrollView
+                    ref={adSliderRef}
+                    horizontal
+                    pagingEnabled
+                    showsHorizontalScrollIndicator={false}
+                    onScroll={handleAdScroll}
+                    scrollEventThrottle={16}
+                    snapToInterval={adWidth}
+                    decelerationRate="fast"
+                    style={{ width: adWidth, height: 180 }}
+                  >
+                    {adSlides.map((slide) => (
+                      <TouchableOpacity key={slide.id} activeOpacity={0.9} style={[styles.adSlide, { width: adWidth, height: 180, padding: 0, overflow: 'hidden', backgroundColor: '#E5E5EA', borderRadius: 24 }]}>
+                        <Image 
+                          source={slide.image} 
+                          style={{ width: '100%', height: '100%', resizeMode: slide.resize }} 
+                        />
+                      </TouchableOpacity>
                     ))}
                   </ScrollView>
 
@@ -821,7 +1497,7 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
                   <TouchableOpacity 
                     style={styles.quickActionFullCard}
                     activeOpacity={0.85}
-                    onPress={() => setActiveTab('Order')}
+                    onPress={() => toggleOrderForm(true)}
                   >
                     <LinearGradient 
                       colors={['#E5F1FF', '#F0F7FF']} 
@@ -841,36 +1517,14 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
                     </View>
                   </TouchableOpacity>
 
-                  <TouchableOpacity 
-                    style={styles.quickActionFullCard}
-                    activeOpacity={0.85}
-                    onPress={() => setActiveTab('MyCargoes')}
-                  >
-                    <LinearGradient 
-                      colors={['#EAF9F0', '#F2FBF5']} 
-                      start={{ x: 0, y: 0 }}
-                      end={{ x: 1, y: 0 }}
-                      style={StyleSheet.absoluteFill} 
-                    />
-                    <View style={styles.quickActionCardRow}>
-                      <View style={[styles.quickIconCircle, { backgroundColor: '#34C75915' }]}>
-                        <ClipboardList color="#34C759" size={20} />
-                      </View>
-                      <View style={styles.quickActionCardTextContent}>
-                        <Text style={styles.quickActionTitle}>Mening yuklarim</Text>
-                        <Text style={styles.quickActionDesc}>Yuklangan va yakunlangan buyurtmalar</Text>
-                      </View>
-                      <ChevronRight color="#34C759" size={18} />
-                    </View>
-                  </TouchableOpacity>
                 </View>
 
-                {/* 3. PROMO CODE ADVERTISING SECTION OR MY LIVE CARGOES */}
-                {myCreatedCargoes.length > 0 ? (
+                {/* 3. ACTIVE LIVE CARGOES */}
+                {myCreatedCargoes.filter(c => c.status !== 'delivered').length > 0 && (
                   <View style={{ marginBottom: 24 }}>
-                    <Text style={styles.dashboardSectionTitle}>Yuklangan buyurtmalarim</Text>
+                    <Text style={styles.dashboardSectionTitle}>Faol yuklar</Text>
                     <View style={{ gap: 12 }}>
-                      {myCreatedCargoes.map((cargo) => (
+                      {myCreatedCargoes.filter(c => c.status !== 'delivered').map((cargo) => (
                         <View key={cargo.id} style={styles.clientLiveCargoCard}>
                           {/* Corner Status Tag */}
                           <View style={[
@@ -895,24 +1549,27 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
                               <Text style={styles.liveCargoDetail}>{cargo.weight} • Taklif: <Text style={{ color: '#8E5BDC', fontWeight: 'bold' }}>{cargo.price}</Text></Text>
                             </View>
                           </View>
+
+                          {/* Contact Actions for Active Cargo */}
+                          <View style={{ flexDirection: 'row', gap: 8, marginTop: 16, paddingTop: 16, borderTopWidth: 1, borderColor: '#F2F2F7' }}>
+                            <TouchableOpacity 
+                              style={{ flex: 1, backgroundColor: '#F2F2F7', paddingVertical: 10, borderRadius: 8, alignItems: 'center', flexDirection: 'row', justifyContent: 'center', gap: 6 }}
+                              activeOpacity={0.8}
+                            >
+                              <Phone color="#8E5BDC" size={16} />
+                              <Text style={{ fontSize: 13, fontWeight: '600', color: '#1C1C1E' }}>Qo'ng'iroq</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity 
+                              style={{ flex: 1, backgroundColor: '#8E5BDC', paddingVertical: 10, borderRadius: 8, alignItems: 'center', flexDirection: 'row', justifyContent: 'center', gap: 6 }}
+                              activeOpacity={0.8}
+                              onPress={() => handleStartChat(cargo)}
+                            >
+                              <MessageCircle color="#FFFFFF" size={16} />
+                              <Text style={{ fontSize: 13, fontWeight: '600', color: '#FFFFFF' }}>Chat</Text>
+                            </TouchableOpacity>
+                          </View>
                         </View>
                       ))}
-                    </View>
-                  </View>
-                ) : (
-                  <View style={{ marginBottom: 24 }}>
-                    <Text style={styles.dashboardSectionTitle}>Faol Aksiyalar</Text>
-                    <View style={styles.promoBanner}>
-                      <View style={styles.promoTextContainer}>
-                        <Text style={styles.promoBadge}>AKSIYA</Text>
-                        <Text style={styles.promoTitle}>Birinchi buyurtmaga chegirma!</Text>
-                        <Text style={styles.promoDesc}>
-                          Dastlabki yukingizni yuborishda promo-kodni kiriting va 15% chegirmaga ega bo'ling.
-                        </Text>
-                        <View style={styles.promoCodeBox}>
-                          <Text style={styles.promoCodeText}>TEZKOR15</Text>
-                        </View>
-                      </View>
                     </View>
                   </View>
                 )}
@@ -968,135 +1625,255 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
           </ScrollView>
         )}
 
-        {/* TAB 2: ORDER / AVAILABLE CARGOES (Role dependent) */}
-        {activeTab === 'Order' && !isDriver && (
-          <KeyboardAvoidingView 
-            behavior={Platform.OS === 'ios' ? 'padding' : 'height'} 
-            keyboardVerticalOffset={Platform.OS === 'ios' ? 80 : 20}
-            style={{ flex: 1, backgroundColor: '#F8F9FC' }}
+        {/* CUSTOM ANIMATED ORDER MODAL */}
+        {!isDriver && (
+          <Modal
+            visible={showOrderForm}
+            transparent={true}
+            animationType="none"
+            statusBarTranslucent={true}
+            onRequestClose={() => toggleOrderForm(false)}
           >
-            <ScrollView 
-              ref={orderFormScrollRef}
-              scrollEnabled={false}
-              showsVerticalScrollIndicator={false}
-              contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 16, paddingTop: insets.top + 16, paddingBottom: 100 }}
+            <Animated.View 
+              style={[
+                styles.fullScreenSettings, 
+                { transform: [{ translateY: orderSlideAnim }], backgroundColor: '#F8F9FC' }
+              ]}
             >
-              {/* Header with Back Button (Top aligned) */}
-              <View style={{ marginBottom: 8, alignItems: 'flex-start' }}>
-                <TouchableOpacity style={styles.headerBackBtnIconOnly} activeOpacity={0.7} onPress={() => setActiveTab('Home')}>
-                  <ArrowLeft color="#8E5BDC" size={24} />
-                </TouchableOpacity>
-              </View>
+              <KeyboardAvoidingView 
+                behavior={Platform.OS === 'ios' ? 'padding' : 'height'} 
+                keyboardVerticalOffset={Platform.OS === 'ios' ? 80 : 20}
+                style={{ flex: 1 }}
+              >
+                <ScrollView 
+                  ref={orderFormScrollRef}
+                  scrollEnabled={false}
+                  showsVerticalScrollIndicator={false}
+                  contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 16, paddingTop: insets.top + 16, paddingBottom: 100 }}
+                >
+                  <View style={{ marginBottom: 8, alignItems: 'flex-start' }}>
+                    <TouchableOpacity style={styles.headerBackBtnIconOnly} activeOpacity={0.7} onPress={() => toggleOrderForm(false)}>
+                      <X color="#8E5BDC" size={28} />
+                    </TouchableOpacity>
+                  </View>
 
-              <View style={{ marginBottom: 16 }}>
-                <Text style={styles.pageTitle}>Yangi yuk buyurtmasi</Text>
-                <Text style={styles.pageSubtitle}>Yuk tafsilotlari va yo'nalishini kiriting</Text>
-              </View>
+                  <View style={{ marginBottom: 16 }}>
+                    <Text style={styles.pageTitle}>Yangi yuk buyurtmasi</Text>
+                    <Text style={styles.pageSubtitle}>Yuk tafsilotlari va yo'nalishini kiriting</Text>
+                  </View>
 
-              <View style={styles.formContainer}>
-                <View style={styles.inputGroup}>
-                  <Text style={styles.inputLabel}>Qayerdan (Shahar, tuman)</Text>
-                  <TextInput 
-                    style={styles.formInput}
-                    placeholder="Masalan: Toshkent shahar"
-                    placeholderTextColor="#C7C7CC"
-                    value={fromCity}
-                    onChangeText={setFromCity}
-                  />
-                </View>
+                  <View style={styles.formContainer}>
+                    <View style={styles.inputGroup}>
+                      <Text style={styles.inputLabel}>Sizning ism familiyangiz</Text>
+                      <TextInput 
+                        style={[styles.formInput, { backgroundColor: '#E5E5EA', color: '#8E8E93', fontWeight: 'bold' }]}
+                        value={`${userData?.firstName || ''} ${userData?.lastName || ''}`.trim() || 'Mijoz'}
+                        editable={false}
+                        selectTextOnFocus={false}
+                      />
+                    </View>
 
-                <View style={styles.inputGroup}>
-                  <Text style={styles.inputLabel}>Qayerga (Shahar, tuman)</Text>
-                  <TextInput 
-                    style={styles.formInput}
-                    placeholder="Masalan: Samarqand shahar"
-                    placeholderTextColor="#C7C7CC"
-                    value={toCity}
-                    onChangeText={setToCity}
-                  />
-                </View>
+                    <View style={styles.inputGroup}>
+                      <Text style={styles.inputLabel}>Qayerdan (Shahar, tuman)</Text>
+                      <TextInput 
+                        style={styles.formInput}
+                        placeholder="Masalan: Toshkent shahar"
+                        placeholderTextColor="#C7C7CC"
+                        value={fromCity}
+                        onChangeText={setFromCity}
+                      />
+                    </View>
 
-                <View style={styles.inputGroup}>
-                  <Text style={styles.inputLabel}>Yuk turi (Nima yuklanadi?)</Text>
-                  <TextInput 
-                    style={styles.formInput}
-                    placeholder="Masalan: Uy jihozlari, Mevalar va h.k."
-                    placeholderTextColor="#C7C7CC"
-                    value={cargoType}
-                    onChangeText={setCargoType}
-                  />
-                </View>
+                    <View style={styles.inputGroup}>
+                      <Text style={styles.inputLabel}>Qayerga (Shahar, tuman)</Text>
+                      <TextInput 
+                        style={styles.formInput}
+                        placeholder="Masalan: Samarqand shahar"
+                        placeholderTextColor="#C7C7CC"
+                        value={toCity}
+                        onChangeText={setToCity}
+                      />
+                    </View>
 
-                <View style={styles.inputGroup}>
-                  <Text style={styles.inputLabel}>Yuk og'irligi / hajmi</Text>
-                  <TextInput 
-                    style={styles.formInput}
-                    placeholder="Masalan: 2 tonna / 10 m³"
-                    placeholderTextColor="#C7C7CC"
-                    value={cargoWeight}
-                    onChangeText={setCargoWeight}
-                    onFocus={() => orderFormScrollRef.current?.scrollTo({ y: 150, animated: true })}
-                    onBlur={() => orderFormScrollRef.current?.scrollTo({ y: 0, animated: true })}
-                  />
-                </View>
+                    <View style={styles.inputGroup}>
+                      <Text style={styles.inputLabel}>Yuk turi (Nima yuklanadi?)</Text>
+                      <TextInput 
+                        style={styles.formInput}
+                        placeholder="Masalan: Uy jihozlari, Mevalar va h.k."
+                        placeholderTextColor="#C7C7CC"
+                        value={cargoType}
+                        onChangeText={setCargoType}
+                      />
+                    </View>
 
-                <View style={styles.inputGroup}>
-                  <Text style={styles.inputLabel}>Taklif qilinayotgan narx (UZS)</Text>
-                  <TextInput 
-                    style={styles.formInput}
-                    placeholder="Masalan: 1 200 000"
-                    placeholderTextColor="#C7C7CC"
-                    value={proposedPrice}
-                    onChangeText={(text) => setProposedPrice(formatPriceInput(text))}
-                    keyboardType="numeric"
-                    onFocus={() => orderFormScrollRef.current?.scrollTo({ y: 220, animated: true })}
-                    onBlur={() => orderFormScrollRef.current?.scrollTo({ y: 0, animated: true })}
-                  />
-                </View>
+                    <View style={styles.inputGroup}>
+                      <Text style={styles.inputLabel}>Yuk toifasi (Og'irlik darajasi)</Text>
+                      <TouchableOpacity 
+                        style={[styles.formInput, { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }]}
+                        onPress={() => setShowCargoCategoryDropdown(!showCargoCategoryDropdown)}
+                        activeOpacity={0.7}
+                      >
+                        <Text style={{ color: cargoWeightCategory ? '#1C1C1E' : '#C7C7CC', fontSize: 16 }}>
+                          {cargoWeightCategory || 'Toifani tanlang'}
+                        </Text>
+                        <ChevronDown color="#C7C7CC" size={20} />
+                      </TouchableOpacity>
 
-                <TouchableOpacity style={styles.iosPremiumSubmitBtn} onPress={handleCreateOrder} activeOpacity={0.8}>
-                  <LinearGradient 
-                    colors={['#8E5BDC', '#5856D6']} 
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 0 }}
-                    style={{ borderRadius: 16, position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }} 
-                  />
-                  <PlusCircle color="#FFFFFF" size={22} style={{ marginRight: 8 }} />
-                  <Text style={styles.iosPremiumSubmitText}>Yuk buyurtmasini yaratish</Text>
-                </TouchableOpacity>
-              </View>
-            </ScrollView>
-          </KeyboardAvoidingView>
+                      {showCargoCategoryDropdown && (
+                        <View style={{ marginTop: 8, backgroundColor: '#FFFFFF', borderRadius: 12, borderWidth: 1, borderColor: '#E5E5EA', overflow: 'hidden' }}>
+                          <TouchableOpacity 
+                            style={{ flexDirection: 'row', alignItems: 'center', padding: 16, borderBottomWidth: 1, borderBottomColor: '#E5E5EA' }}
+                            onPress={() => { setCargoWeightCategory('Yengil'); setShowCargoCategoryDropdown(false); }}
+                          >
+                            <Package color="#8E5BDC" size={20} style={{ marginRight: 12 }} />
+                            <Text style={{ fontSize: 16, color: '#1C1C1E' }}>Yengil yuk (0-1 tonna)</Text>
+                            {cargoWeightCategory === 'Yengil' && <CheckCircle2 color="#34C759" size={20} style={{ marginLeft: 'auto' }} />}
+                          </TouchableOpacity>
+                          <TouchableOpacity 
+                            style={{ flexDirection: 'row', alignItems: 'center', padding: 16, borderBottomWidth: 1, borderBottomColor: '#E5E5EA' }}
+                            onPress={() => { setCargoWeightCategory('O\'rta'); setShowCargoCategoryDropdown(false); }}
+                          >
+                            <Package color="#FF9500" size={20} style={{ marginRight: 12 }} />
+                            <Text style={{ fontSize: 16, color: '#1C1C1E' }}>O'rta yuk (1-5 tonna)</Text>
+                            {cargoWeightCategory === 'O\'rta' && <CheckCircle2 color="#34C759" size={20} style={{ marginLeft: 'auto' }} />}
+                          </TouchableOpacity>
+                          <TouchableOpacity 
+                            style={{ flexDirection: 'row', alignItems: 'center', padding: 16 }}
+                            onPress={() => { setCargoWeightCategory('Og\'ir'); setShowCargoCategoryDropdown(false); }}
+                          >
+                            <Package color="#FF3B30" size={20} style={{ marginRight: 12 }} />
+                            <Text style={{ fontSize: 16, color: '#1C1C1E' }}>Og'ir yuk (5+ tonna)</Text>
+                            {cargoWeightCategory === 'Og\'ir' && <CheckCircle2 color="#34C759" size={20} style={{ marginLeft: 'auto' }} />}
+                          </TouchableOpacity>
+                        </View>
+                      )}
+                    </View>
+
+                    <View style={styles.inputGroup}>
+                      <Text style={styles.inputLabel}>Taklif qilinayotgan narx (UZS)</Text>
+                      <TextInput 
+                        style={styles.formInput}
+                        placeholder="Masalan: 1 200 000"
+                        placeholderTextColor="#C7C7CC"
+                        value={proposedPrice}
+                        onChangeText={(text) => setProposedPrice(formatPriceInput(text))}
+                        keyboardType="numeric"
+                        onFocus={() => orderFormScrollRef.current?.scrollTo({ y: 220, animated: true })}
+                        onBlur={() => orderFormScrollRef.current?.scrollTo({ y: 0, animated: true })}
+                      />
+                    </View>
+
+                    <TouchableOpacity style={styles.iosPremiumSubmitBtn} onPress={handleCreateOrder} activeOpacity={0.8}>
+                      <LinearGradient 
+                        colors={['#8E5BDC', '#5856D6']} 
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 0 }}
+                        style={{ borderRadius: 16, position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }} 
+                      />
+                      <PlusCircle color="#FFFFFF" size={22} style={{ marginRight: 8 }} />
+                      <Text style={styles.iosPremiumSubmitText}>Yuk buyurtmasini yaratish</Text>
+                    </TouchableOpacity>
+                  </View>
+                </ScrollView>
+              </KeyboardAvoidingView>
+            </Animated.View>
+          </Modal>
         )}
 
         {activeTab === 'Cargoes' && isDriver && (
           <ScrollView contentContainerStyle={styles.scrollContainer} showsVerticalScrollIndicator={false}>
-            <Text style={styles.pageTitle}>Faol yuklar tasmasi</Text>
-            <Text style={styles.pageSubtitle}>O'zingizga mos yukni tanlab, qabul qiling</Text>
+            {/* Centered header content aligned with action buttons */}
+            <View style={{ alignItems: 'center', marginTop: 16, marginBottom: 8, paddingHorizontal: 16 }}>
+              <Text style={[styles.pageTitle, { textAlign: 'center', fontSize: 24, fontWeight: '900' }]}>Faol yuklar tasmasi</Text>
+              <Text style={[styles.pageSubtitle, { textAlign: 'center', fontSize: 13, color: '#8E8E93', marginTop: 4, fontWeight: '500' }]}>O'zingizga mos yukni tanlab, qabul qiling</Text>
+            </View>
 
-            {cargoes.length === 0 ? (
-              <View style={styles.emptyContainer}>
-                <Package color="#C7C7CC" size={70} strokeWidth={1} />
-                <Text style={styles.emptyTitle}>Hozircha bo'sh yuklar yo'q</Text>
-                <Text style={styles.emptySubtitle}>Yangi yuk e'lon qilinishini kuting.</Text>
-              </View>
-            ) : (
-              cargoes.map((cargo) => (
-                <View key={cargo.id} style={styles.cargoCard}>
-                  <View style={styles.cargoHeader}>
-                    <View style={styles.cargoIconBox}>
-                      <Text style={{ fontSize: 24 }}>{cargo.icon}</Text>
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.cargoType}>{cargo.type}</Text>
-                      <Text style={styles.cargoDate}>{cargo.date}</Text>
-                    </View>
-                    <View style={styles.weightBadge}>
-                      <Text style={styles.weightText}>{cargo.weight}</Text>
-                    </View>
+            {/* Horizontal Filter: Hammasi, Yengil, O'rta, Og'ir */}
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingBottom: 16 }}>
+              {['Hammasi', 'Yengil', 'O\'rta', 'Og\'ir'].map((cat) => {
+                const isActive = driverCargoesFilter === cat;
+                return (
+                  <TouchableOpacity
+                    key={cat}
+                    onPress={() => setDriverCargoesFilter(cat as any)}
+                    activeOpacity={0.7}
+                    style={{
+                      paddingHorizontal: 18,
+                      paddingVertical: 10,
+                      borderRadius: 20,
+                      backgroundColor: isActive ? '#8E5BDC' : '#F2F2F7',
+                    }}
+                  >
+                    <Text style={{
+                      color: isActive ? '#FFFFFF' : '#8E8E93',
+                      fontWeight: '700',
+                      fontSize: 14
+                    }}>
+                      {cat}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+
+            {(() => {
+              const filteredCargoesList = cargoes.filter(cargo => {
+                if (driverCargoesFilter === 'Hammasi') return true;
+                const cWeight = cargo.weight || '';
+                if (cWeight !== 'Yengil' && cWeight !== 'O\'rta' && cWeight !== 'Og\'ir') {
+                  return driverCargoesFilter === 'Yengil'; // default legacy cargoes to Yengil
+                }
+                return cWeight === driverCargoesFilter;
+              });
+
+              if (filteredCargoesList.length === 0) {
+                return (
+                  <View style={styles.emptyContainer}>
+                    <Package color="#C7C7CC" size={70} strokeWidth={1} />
+                    <Text style={styles.emptyTitle}>Hozircha bo'sh yuklar yo'q</Text>
+                    <Text style={styles.emptySubtitle}>Yangi yuk e'lon qilinishini kuting.</Text>
                   </View>
+                );
+              }
 
-                  <View style={styles.routeContainer}>
+              return (
+                <View style={{ gap: 12, paddingHorizontal: 12 }}>
+                  {filteredCargoesList.map((cargo) => {
+                    // Set color according to weight class
+                    const isLight = cargo.weight === 'Yengil' || (!cargo.weight || (cargo.weight !== 'O\'rta' && cargo.weight !== 'Og\'ir'));
+                    const isMedium = cargo.weight === 'O\'rta';
+                    
+                    const tagBg = isLight ? '#E8F5E9' : isMedium ? '#FFF9E6' : '#FFEBEE';
+                    const tagColor = isLight ? '#34C759' : isMedium ? '#FFCC00' : '#FF3B30';
+                    const displayWeight = cargo.weight || 'Yengil';
+
+                    return (
+                      <View key={cargo.id} style={[styles.cargoCard, { padding: 16, borderRadius: 24, borderWidth: 1, borderColor: '#EFEFF4', backgroundColor: '#FFFFFF', shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.02, shadowRadius: 10 }]}>
+                        {/* Custom Weight Tag */}
+                        <View style={{ alignSelf: 'flex-start', paddingHorizontal: 12, paddingVertical: 4, borderRadius: 12, backgroundColor: tagBg, marginBottom: 12 }}>
+                          <Text style={{ color: tagColor, fontSize: 11, fontWeight: '800', textTransform: 'uppercase' }}>{displayWeight}</Text>
+                        </View>
+
+                        <View style={styles.cargoHeader}>
+                          <View style={[styles.cargoIconBox, { backgroundColor: '#F3E5F5', width: 44, height: 44, borderRadius: 14, justifyContent: 'center', alignItems: 'center' }]}>
+                            <Package color="#8E5BDC" size={24} />
+                          </View>
+                          <View style={{ flex: 1, marginLeft: 12 }}>
+                            <Text style={[styles.cargoType, { fontSize: 16, fontWeight: '800', color: '#1C1C1E' }]}>{cargo.type}</Text>
+                            <Text style={{ fontSize: 13, color: '#8E5BDC', fontWeight: '800', marginTop: 2 }}>
+                              {`${cargo.clientFirstName || ''} ${cargo.clientLastName || ''}`.trim() || 'Mijoz'}
+                            </Text>
+                            <Text style={[styles.cargoDate, { fontSize: 11, color: '#8E8E93', fontWeight: '500', marginTop: 2 }]}>{cargo.date}</Text>
+                          </View>
+                          <TouchableOpacity 
+                            style={{ padding: 10, backgroundColor: '#FFEBEE', borderRadius: 12 }}
+                            onPress={() => Alert.alert('Shikoyat', 'Bu yuk bo\'yicha administratorga shikoyat yuborish')}
+                          >
+                            <ShieldCheck color="#FF3B30" size={18} />
+                          </TouchableOpacity>
+                        </View>
+
+                  <View style={[styles.routeContainer, { marginTop: 16, marginBottom: 16, backgroundColor: '#F8F9FC', padding: 12, borderRadius: 12 }]}>
                     <View style={styles.routeDotContainer}>
                       <View style={[styles.routeDot, { backgroundColor: '#8E5BDC' }]} />
                       <View style={styles.routeLine} />
@@ -1108,13 +1885,26 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
                     </View>
                   </View>
 
-                  <View style={styles.cargoFooter}>
-                    <View>
-                      <Text style={styles.priceLabel}>Taklif narxi:</Text>
-                      <Text style={styles.priceValue}>{cargo.price}</Text>
-                    </View>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+                    <Text style={{ fontSize: 13, color: '#8E8E93' }}>Taklif narxi:</Text>
+                    <Text style={{ fontSize: 18, fontWeight: '800', color: '#1C1C1E' }}>{cargo.price}</Text>
+                  </View>
+
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
                     <TouchableOpacity 
-                      style={styles.acceptBtn} 
+                      style={{ flex: 1, backgroundColor: '#E8E2F6', borderRadius: 12, paddingVertical: 12, flexDirection: 'row', justifyContent: 'center', alignItems: 'center' }}
+                      onPress={() => Alert.alert('Qo\'ng\'iroq', 'Haridorga qo\'ng\'iroq qilinmoqda...')}
+                    >
+                      <Phone color="#8E5BDC" size={18} />
+                    </TouchableOpacity>
+                    <TouchableOpacity 
+                      style={{ flex: 1, backgroundColor: '#8E5BDC', borderRadius: 12, paddingVertical: 12, flexDirection: 'row', justifyContent: 'center', alignItems: 'center' }}
+                      onPress={() => handleStartChat(cargo)}
+                    >
+                      <MessageCircle color="#FFFFFF" size={18} />
+                    </TouchableOpacity>
+                    <TouchableOpacity 
+                      style={{ flex: 2, borderRadius: 12, overflow: 'hidden' }}
                       onPress={() => {
                         setSelectedCargoForOffer(cargo);
                         setIsOfertaChecked(false);
@@ -1122,13 +1912,17 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
                       }}
                       activeOpacity={0.8}
                     >
-                      <LinearGradient colors={['#32D74B', '#28B446']} style={StyleSheet.absoluteFill} />
-                      <Text style={styles.acceptBtnText}>Qabul qilish</Text>
+                      <LinearGradient colors={['#32D74B', '#28B446']} style={{ flex: 1, paddingVertical: 12, justifyContent: 'center', alignItems: 'center' }}>
+                        <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '600' }}>Qabul qilish</Text>
+                      </LinearGradient>
                     </TouchableOpacity>
                   </View>
                 </View>
-              ))
-            )}
+                    );
+                  })}
+                </View>
+              );
+            })()}
 
             <View style={{ height: 120 }} />
           </ScrollView>
@@ -1138,62 +1932,245 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
         {activeTab === 'MyCargoes' && isDriver && (
           <ScrollView contentContainerStyle={styles.scrollContainer} showsVerticalScrollIndicator={false}>
             <Text style={styles.pageTitle}>Qabul qilingan yuklarim</Text>
-            <Text style={styles.pageSubtitle}>Yo'ldagi faol yuklaringizni kuzatib boring</Text>
+            <Text style={styles.pageSubtitle}>Yo'ldagi faol va yakunlangan yuklaringizni kuzatib boring</Text>
 
-            {acceptedCargoes.length === 0 ? (
-              <View style={styles.emptyContainer}>
-                <Navigation color="#C7C7CC" size={70} strokeWidth={1} />
-                <Text style={styles.emptyTitle}>Faol safarlar yo'q</Text>
-                <Text style={styles.emptySubtitle}>Yuklar tasmasidan yangi yuk qabul qiling.</Text>
-              </View>
-            ) : (
-              acceptedCargoes.map((cargo) => (
-                <View key={cargo.id} style={styles.acceptedCard}>
-                  <View style={styles.acceptedHeader}>
-                    <Text style={styles.acceptedType}>{cargo.type}</Text>
-                    <View style={[
-                      styles.statusBadge, 
-                      { backgroundColor: cargo.status === 'delivered' ? '#E8F5E9' : '#FFF3E0' }
+            {/* Premium 4-way Segmented Control (matching Client style) */}
+            {/* Premium 4-way Segmented Control (matching Client style) */}
+            <View style={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16, backgroundColor: '#FFFFFF', zIndex: 10 }}>
+              <View 
+                style={styles.segmentedControlFourWay}
+                onLayout={(e) => {
+                  const { width: layoutWidth } = e.nativeEvent.layout;
+                  setFourWayContainerWidth(layoutWidth);
+                }}
+              >
+                {fourWayContainerWidth > 0 && (
+                  <Animated.View style={[
+                    styles.segmentedActiveBgFourWay, 
+                    { 
+                      width: (fourWayContainerWidth - 6) / 4,
+                      transform: [{
+                        translateX: myAcceptedSegmentAnim.interpolate({
+                          inputRange: [0, 1, 2, 3],
+                          outputRange: [0, (fourWayContainerWidth - 6) / 4, ((fourWayContainerWidth - 6) / 4) * 2, ((fourWayContainerWidth - 6) / 4) * 3]
+                        })
+                      }] 
+                    }
+                  ]} />
+                )}
+                {['Hammasi', 'Yengil', 'O\'rta', 'Og\'ir'].map((tab, index) => (
+                  <TouchableOpacity 
+                    key={tab} 
+                    style={styles.segmentBtnFourWay}
+                    activeOpacity={1}
+                    onPress={() => {
+                      setMyAcceptedFilter(tab as any);
+                      Animated.spring(myAcceptedSegmentAnim, {
+                        toValue: index,
+                        useNativeDriver: true,
+                        friction: 8,
+                        tension: 60,
+                      }).start();
+                    }}
+                  >
+                    <Text style={[
+                      styles.segmentBtnTextFourWay, 
+                      { color: myAcceptedFilter === tab ? '#FFFFFF' : '#8E8E93', fontSize: 13 }
                     ]}>
-                      <Text style={[
-                        styles.statusBadgeText, 
-                        { color: cargo.status === 'delivered' ? '#2E7D32' : '#E65100' }
+                      {tab}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
+
+            {(() => {
+              const filteredList = acceptedCargoes.filter(cargo => {
+                if (myAcceptedFilter === 'Hammasi') return true;
+                const cWeight = cargo.weight || '';
+                if (cWeight !== 'Yengil' && cWeight !== 'O\'rta' && cWeight !== 'Og\'ir') {
+                  return myAcceptedFilter === 'Yengil'; // default fallback
+                }
+                return cWeight === myAcceptedFilter;
+              });
+
+              if (filteredList.length === 0) {
+                return (
+                  <View style={styles.emptyContainer}>
+                    <Navigation color="#C7C7CC" size={70} strokeWidth={1} />
+                    <Text style={styles.emptyTitle}>Faol safarlar yo'q</Text>
+                    <Text style={styles.emptySubtitle}>Ushbu toifaga mos safarlar topilmadi.</Text>
+                  </View>
+                );
+              }
+
+              return filteredList.map((cargo) => {
+                const isLight = cargo.weight === 'Yengil' || (!cargo.weight || (cargo.weight !== 'O\'rta' && cargo.weight !== 'Og\'ir'));
+                const isMedium = cargo.weight === 'O\'rta';
+                const tagBg = isLight ? '#E8F5E9' : isMedium ? '#FFF9E6' : '#FFEBEE';
+                const tagColor = isLight ? '#34C759' : isMedium ? '#FFCC00' : '#FF3B30';
+                const displayWeight = cargo.weight || 'Yengil';
+
+                if (cargo.status === 'delivered') {
+                  // Beautiful completed cargo design card
+                  return (
+                    <View key={cargo.id} style={[styles.acceptedCard, { borderColor: '#34C759', borderWidth: 1.5, backgroundColor: '#FFFFFF', padding: 18, borderRadius: 24, shadowColor: '#34C759', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.05, shadowRadius: 12 }]}>
+                      {/* Top Header Row with Status Tag */}
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, marginRight: 12 }}>
+                          <View style={{ width: 34, height: 34, borderRadius: 10, backgroundColor: '#E8F5E9', justifyContent: 'center', alignItems: 'center' }}>
+                            <CheckCircle2 color="#34C759" size={18} />
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <Text style={{ fontSize: 16, fontWeight: '800', color: '#1C1C1E' }} numberOfLines={1}>📦 {cargo.type}</Text>
+                            <Text style={{ fontSize: 11, color: '#8E8E93', fontWeight: '500', marginTop: 1 }}>{cargo.date}</Text>
+                          </View>
+                        </View>
+                        <View style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8, backgroundColor: '#E8F5E9' }}>
+                          <Text style={{ color: '#34C759', fontSize: 10, fontWeight: '800' }}>✓ YETKAZILDI</Text>
+                        </View>
+                      </View>
+
+                      {/* Route Path Indicator Container */}
+                      <View style={[styles.routeContainer, { marginVertical: 12, backgroundColor: '#F8F9FC', padding: 12, borderRadius: 12 }]}>
+                        <View style={styles.routeDotContainer}>
+                          <View style={[styles.routeDot, { backgroundColor: '#8E5BDC' }]} />
+                          <View style={styles.routeLine} />
+                          <View style={[styles.routeDot, { backgroundColor: '#FF9500' }]} />
+                        </View>
+                        <View style={styles.routeTextContainer}>
+                          <Text style={styles.routeLabel}>Qayerdan: <Text style={styles.routeVal}>{cargo.routeFrom}</Text></Text>
+                          <Text style={[styles.routeLabel, { marginTop: 12 }]}>Qayerga: <Text style={styles.routeVal}>{cargo.routeTo}</Text></Text>
+                        </View>
+                      </View>
+
+                      {/* Weight and Price Info Grid */}
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#F8F9FC', paddingHorizontal: 12, paddingVertical: 10, borderRadius: 12, marginBottom: 14 }}>
+                        <View>
+                          <Text style={{ fontSize: 11, color: '#8E8E93', fontWeight: '600' }}>YUK HAJMI</Text>
+                          <Text style={{ fontSize: 13, fontWeight: '700', color: '#1C1C1E', marginTop: 2 }}>⚖️ {displayWeight}</Text>
+                        </View>
+                        <View style={{ alignItems: 'flex-end' }}>
+                          <Text style={{ fontSize: 11, color: '#8E8E93', fontWeight: '600' }}>TO'LANGAN NARX</Text>
+                          <Text style={{ fontSize: 15, fontWeight: '800', color: '#34C759', marginTop: 2 }}>{cargo.price}</Text>
+                        </View>
+                      </View>
+
+                      {/* Separator line */}
+                      <View style={{ height: 1, backgroundColor: '#E5E5EA', marginVertical: 8 }} />
+
+                      {/* Split Customer & Driver Names and Contact Info */}
+                      <View style={{ gap: 10, marginTop: 4 }}>
+                        {/* 1. Customer (Buyurtma beruvchi) Details */}
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={{ fontSize: 11, color: '#8E8E93', fontWeight: '600' }}>BUYURTMA BERUVCHI (MIJOZ)</Text>
+                            <Text style={{ fontSize: 13, fontWeight: '700', color: '#1C1C1E', marginTop: 2 }}>👤 {cargo.clientName || 'Mijoz'}</Text>
+                          </View>
+                          <Text style={{ fontSize: 12, fontWeight: '600', color: '#8E5BDC' }}>{formatPhoneNumber(cargo.ownerPhone)}</Text>
+                        </View>
+
+                        {/* 2. Driver (Yetkazib beruvchi) Details */}
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={{ fontSize: 11, color: '#8E8E93', fontWeight: '600' }}>ETKAZIB BERUVCHI (HAYDOVCHI)</Text>
+                            <Text style={{ fontSize: 13, fontWeight: '700', color: '#1C1C1E', marginTop: 2 }}>👨‍✈️ {cargo.driverName || 'Siz'}</Text>
+                          </View>
+                          <Text style={{ fontSize: 12, fontWeight: '600', color: '#5856D6' }}>{formatPhoneNumber(cargo.driverPhone)}</Text>
+                        </View>
+                      </View>
+                    </View>
+                  );
+                }
+
+                // If transit or pending client confirmation (active statuses)
+                return (
+                  <View key={cargo.id} style={styles.acceptedCard}>
+                    <View style={styles.acceptedHeader}>
+                      <Text style={styles.acceptedType}>{cargo.type}</Text>
+                      <View style={[
+                        styles.statusBadge, 
+                        { 
+                          backgroundColor: 
+                            cargo.status === 'delivered_pending_confirm' ? '#FFF3E0' : '#E3F2FD' 
+                        }
                       ]}>
-                        {cargo.status === 'delivered' ? 'YETKAZILDI' : 'YO\'LDA 🚚'}
-                      </Text>
+                        <Text style={[
+                          styles.statusBadgeText, 
+                          { 
+                            color: 
+                              cargo.status === 'delivered_pending_confirm' ? '#E65100' : '#0D47A1' 
+                          }
+                        ]}>
+                          {
+                            cargo.status === 'delivered_pending_confirm' ? 'KUTILMOQDA ⏳' : 'YO\'LDA 🚚'
+                          }
+                        </Text>
+                      </View>
                     </View>
-                  </View>
-                  
-                  <Text style={styles.routeTextLabel}>
-                    Yo'nalish: <Text style={{ color: '#1C1C1E', fontWeight: 'bold' }}>{cargo.routeFrom} ➡️ {cargo.routeTo}</Text>
-                  </Text>
+                    
+                    <Text style={styles.routeTextLabel}>
+                      Yo'nalish: <Text style={{ color: '#1C1C1E', fontWeight: 'bold' }}>{cargo.routeFrom} ➡️ {cargo.routeTo}</Text>
+                    </Text>
 
-                  {/* Customer details card block */}
-                  <View style={styles.customerBox}>
-                    <Text style={styles.customerTitle}>Mijoz ma'lumotlari:</Text>
-                    <Text style={styles.customerDetail}>Ism: {cargo.owner}</Text>
-                    <Text style={styles.customerDetail}>Tel: {cargo.ownerPhone}</Text>
-                  </View>
+                    {/* Customer details card block */}
+                    <View style={styles.customerBox}>
+                      <Text style={styles.customerTitle}>Mijoz ma'lumotlari:</Text>
+                      <Text style={styles.customerDetail}>Ism Familiya: {cargo.clientName || 'Mijoz'}</Text>
+                      <Text style={styles.customerDetail}>Tel: {formatPhoneNumber(cargo.ownerPhone)}</Text>
+                    </View>
 
-                  {cargo.status === 'transit' ? (
-                    <View style={styles.actionRow}>
-                      <TouchableOpacity style={styles.callClientBtn} onPress={() => Alert.alert('Qo\'ng\'iroq', `Mijozga qo'ng'iroq qilinmoqda: ${cargo.ownerPhone}`)}>
-                        <Phone color="#8E5BDC" size={18} style={{ marginRight: 6 }} />
-                        <Text style={styles.callClientText}>Qo'ng'iroq</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity style={styles.deliveredBtn} onPress={() => handleDeliverCargo(cargo.id)}>
-                        <CheckCircle2 color="#FFFFFF" size={18} style={{ marginRight: 6 }} />
-                        <Text style={styles.deliveredText}>Yetkazildi</Text>
-                      </TouchableOpacity>
-                    </View>
-                  ) : (
-                    <View style={styles.completedTransitBadge}>
-                      <Text style={styles.completedTransitText}>✓ Safar muvaffaqiyatli yakunlandi</Text>
-                    </View>
-                  )}
-                </View>
-              ))
-            )}
+                    {cargo.status === 'delivered_pending_confirm' ? (
+                      <View style={{ backgroundColor: '#FFF3E0', borderRadius: 12, padding: 12, marginTop: 12, borderWidth: 1, borderColor: '#FFE0B2', alignItems: 'center' }}>
+                        <Text style={{ color: '#E65100', fontWeight: '700', fontSize: 13, textAlign: 'center' }}>
+                          ⏳ Yuk topshirildi! Mijoz "Qabul qildim" deb tasdiqlashi kutilmoqda.
+                        </Text>
+                      </View>
+                    ) : (
+                      <View style={{ gap: 10, marginTop: 12 }}>
+                        {/* Row 1: Call and Chat side-by-side */}
+                        <View style={{ flexDirection: 'row', gap: 10 }}>
+                          <TouchableOpacity 
+                            style={{ flex: 1, backgroundColor: '#E8E2F6', borderRadius: 14, paddingVertical: 12, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8 }} 
+                            onPress={() => Alert.alert('Qo\'ng\'iroq', `Mijozga qo'ng'iroq qilinmoqda: ${cargo.ownerPhone}`)}
+                            activeOpacity={0.8}
+                          >
+                            <Phone color="#8E5BDC" size={16} />
+                            <Text style={{ color: '#8E5BDC', fontWeight: '700', fontSize: 13 }}>Bog'lanish</Text>
+                          </TouchableOpacity>
+
+                          <TouchableOpacity 
+                            style={{ flex: 1, backgroundColor: '#8E5BDC1A', borderRadius: 14, paddingVertical: 12, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8 }} 
+                            onPress={() => handleStartChat(cargo)}
+                            activeOpacity={0.8}
+                          >
+                            <MessageCircle color="#8E5BDC" size={16} />
+                            <Text style={{ color: '#8E5BDC', fontWeight: '700', fontSize: 13 }}>Chat xabari</Text>
+                          </TouchableOpacity>
+                        </View>
+
+                        {/* Row 2: Large central premium gradient CTA button (shifted down to prevent cramming) */}
+                        <TouchableOpacity 
+                          style={{ borderRadius: 14, overflow: 'hidden' }}
+                          onPress={() => handleDeliverCargo(cargo.id)}
+                          activeOpacity={0.8}
+                        >
+                          <LinearGradient 
+                            colors={['#32D74B', '#28B446']} 
+                            start={{ x: 0, y: 0 }}
+                            end={{ x: 1, y: 0 }}
+                            style={{ paddingVertical: 14, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8 }}
+                          >
+                            <CheckCircle2 color="#FFFFFF" size={18} />
+                            <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 14, letterSpacing: 0.5 }}>Yukni topshirdim</Text>
+                          </LinearGradient>
+                        </TouchableOpacity>
+                      </View>
+                    )}
+                  </View>
+                );
+              });
+            })()}
 
             <View style={{ height: 120 }} />
           </ScrollView>
@@ -1201,14 +2178,14 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
 
         {/* TAB 3: MY CARGOES (Client view) */}
         {activeTab === 'MyCargoes' && !isDriver && (
-          <ScrollView 
+          <>
+            <ScrollView 
             contentContainerStyle={{ paddingTop: 0, paddingBottom: 140 }} 
             showsVerticalScrollIndicator={false}
-            stickyHeaderIndices={[0]}
           >
-            {/* Sticky Header Page Title Block with Back Button */}
+            {/* Header Page Title Block with Back Button */}
             <View style={[styles.clientStickyHeader, { paddingTop: insets.top + 16, flexDirection: 'row', alignItems: 'center', gap: 12 }]}>
-              <TouchableOpacity style={styles.headerBackBtnIconOnly} activeOpacity={0.7} onPress={() => setActiveTab('Home')}>
+              <TouchableOpacity style={styles.headerBackBtnIconOnly} activeOpacity={0.7} onPress={() => handleTabPress('Home')}>
                 <ArrowLeft color="#8E5BDC" size={22} />
               </TouchableOpacity>
               <View style={{ flex: 1 }}>
@@ -1217,100 +2194,170 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
               </View>
             </View>
 
-            {/* Filter Selector Row */}
-            <View style={{ paddingHorizontal: 12, paddingTop: 12, zIndex: 1000, elevation: 1000 }}>
-              <View style={styles.filterSectionRow}>
-                <Text style={styles.filterSectionLabel}>Saralash:</Text>
-                <View style={styles.dropdownWrapper}>
-                  <TouchableOpacity 
-                    style={styles.dropdownButton}
-                    activeOpacity={0.8}
-                    onPress={() => setIsFilterDropdownOpen(!isFilterDropdownOpen)}
-                  >
-                    <Text style={styles.dropdownButtonText}>
-                      {myCargoesFilter === 'all' && 'Hamma yuklar'}
-                      {myCargoesFilter === 'accepted' && 'Qabul qilinganlar'}
-                      {myCargoesFilter === 'pending' && 'Rad etilganlar'}
-                    </Text>
-                    <ChevronDown color="#8E5BDC" size={16} />
-                  </TouchableOpacity>
-
-                  {isFilterDropdownOpen && (
-                    <View style={styles.dropdownMenu}>
-                      <TouchableOpacity 
-                        style={[styles.dropdownMenuItem, myCargoesFilter === 'all' && styles.dropdownMenuItemActive]}
-                        onPress={() => {
-                          setMyCargoesFilter('all');
-                          setIsFilterDropdownOpen(false);
-                        }}
-                      >
-                        <Text style={[styles.dropdownMenuItemText, myCargoesFilter === 'all' && styles.dropdownMenuItemTextActive]}>Hamma yuklar</Text>
-                      </TouchableOpacity>
-
-                      <TouchableOpacity 
-                        style={[styles.dropdownMenuItem, myCargoesFilter === 'accepted' && styles.dropdownMenuItemActive]}
-                        onPress={() => {
-                          setMyCargoesFilter('accepted');
-                          setIsFilterDropdownOpen(false);
-                        }}
-                      >
-                        <Text style={[styles.dropdownMenuItemText, myCargoesFilter === 'accepted' && styles.dropdownMenuItemTextActive]}>Qabul qilinganlar</Text>
-                      </TouchableOpacity>
-
-                      <TouchableOpacity 
-                        style={[styles.dropdownMenuItem, myCargoesFilter === 'pending' && styles.dropdownMenuItemActive]}
-                        onPress={() => {
-                          setMyCargoesFilter('pending');
-                          setIsFilterDropdownOpen(false);
-                        }}
-                      >
-                        <Text style={[styles.dropdownMenuItemText, myCargoesFilter === 'pending' && styles.dropdownMenuItemTextActive]}>Rad etilganlar</Text>
-                      </TouchableOpacity>
-                    </View>
-                  )}
+            {/* iOS Search Bar & Segmented Control */}
+            <View style={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16, backgroundColor: '#FFFFFF', zIndex: 10 }}>
+              {/* Styled Uiverse Search Bar */}
+              <View style={styles.iosSearchBar}>
+                <TextInput 
+                  style={styles.iosSearchInput}
+                  placeholder="Qidirish..."
+                  placeholderTextColor="#9C9C9C"
+                  value={searchQuery}
+                  onChangeText={setSearchQuery}
+                />
+                
+                {/* Right side 'KBD' Badge */}
+                <View style={styles.searchKbdBadge}>
+                  <Search color="#9C9C9C" size={12} strokeWidth={2.5} style={{ marginRight: 2 }} />
+                  <Text style={styles.searchKbdText}>K</Text>
                 </View>
+              </View>
+
+              {/* Segmented Control */}
+              <View style={styles.segmentedControl}>
+                <Animated.View style={[
+                  styles.segmentedActiveBg, 
+                  { 
+                    width: `${100 / 3}%`,
+                    transform: [{
+                      translateX: segmentAnim.interpolate({
+                        inputRange: [0, 1, 2],
+                        outputRange: [0, (width - 32 - 4) / 3, ((width - 32 - 4) / 3) * 2]
+                      })
+                    }] 
+                  }
+                ]} />
+                {['Barcha', 'Faol', 'Tugallangan'].map((tab, index) => (
+                  <TouchableOpacity 
+                    key={tab} 
+                    style={styles.segmentBtn}
+                    activeOpacity={1}
+                    onPress={() => {
+                      setMyCargoesFilter(tab as any);
+                      Animated.spring(segmentAnim, {
+                        toValue: index,
+                        useNativeDriver: true,
+                        friction: 8,
+                        tension: 60,
+                      }).start();
+                    }}
+                  >
+                    <Text style={[
+                      styles.segmentBtnText, 
+                      { color: myCargoesFilter === tab ? '#FFFFFF' : '#8E8E93' }
+                    ]}>
+                      {tab}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
               </View>
             </View>
 
+            {/* Secondary Filter: Weight Category */}
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingBottom: 12 }}>
+              {['Yengil', 'O\'rta', 'Og\'ir'].map((cat) => {
+                const isActive = myCargoesWeightFilter === cat;
+                return (
+                  <TouchableOpacity
+                    key={cat}
+                    onPress={() => setMyCargoesWeightFilter(cat as any)}
+                    activeOpacity={0.7}
+                    style={{
+                      paddingHorizontal: 16,
+                      paddingVertical: 8,
+                      borderRadius: 20,
+                      backgroundColor: isActive ? '#E8E2F6' : '#F2F2F7',
+                      borderWidth: 1,
+                      borderColor: isActive ? '#8E5BDC' : 'transparent',
+                    }}
+                  >
+                    <Text style={{
+                      color: isActive ? '#8E5BDC' : '#8E8E93',
+                      fontWeight: isActive ? '700' : '500',
+                      fontSize: 14
+                    }}>
+                      {cat}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+
             <View style={{ flex: 1, paddingHorizontal: 12, paddingTop: 12 }}>
-              {myCreatedCargoes.length === 0 ? (
-                <View style={styles.emptyContainer}>
-                  {/* Layered iOS-style Package Illustration */}
-                  <View style={styles.iosPackageIllustrationContainer}>
-                    <View style={styles.iosPackageOuterRing}>
-                      <View style={styles.iosPackageMiddleRing}>
-                        <LinearGradient 
-                          colors={['#8E5BDC', '#5856D6']} 
-                          style={styles.iosPackageCentralPlate}
-                        >
-                          <Package color="#FFFFFF" size={28} strokeWidth={2.0} />
-                        </LinearGradient>
+              {(() => {
+                const filteredList = myCreatedCargoes.filter(c => {
+                  const matchesSearch = c.type.toLowerCase().includes(searchQuery.toLowerCase()) || 
+                                        c.routeFrom.toLowerCase().includes(searchQuery.toLowerCase()) || 
+                                        c.routeTo.toLowerCase().includes(searchQuery.toLowerCase());
+                  if (!matchesSearch) return false;
+                  
+                  // For legacy cargoes (that have free text weight), if they don't exactly match the 3 categories, just show them in "Yengil" by default or allow "Hammasi"
+                  const cWeight = c.weight || '';
+                  if (cWeight !== 'Yengil' && cWeight !== 'O\'rta' && cWeight !== 'Og\'ir') {
+                    // It's a legacy cargo, let's just show it if filter is Yengil
+                    if (myCargoesWeightFilter !== 'Yengil') return false;
+                  } else {
+                    if (c.weight !== myCargoesWeightFilter) return false;
+                  }
+                  
+                  if (myCargoesFilter === 'Faol') return c.status === 'pending' || c.status === 'accepted' || c.status === 'transit' || c.status === 'delivered_pending_confirm';
+                  if (myCargoesFilter === 'Tugallangan') return c.status === 'delivered';
+                  return true;
+                });
+
+                if (filteredList.length === 0) {
+                  return (
+                    <View style={styles.emptyContainer}>
+                      {/* Layered iOS-style Package Illustration */}
+                      <View style={styles.iosPackageIllustrationContainer}>
+                        <View style={styles.iosPackageOuterRing}>
+                          <View style={styles.iosPackageMiddleRing}>
+                            <LinearGradient 
+                              colors={['#8E5BDC', '#5856D6']} 
+                              style={styles.iosPackageCentralPlate}
+                            >
+                              <Package color="#FFFFFF" size={28} strokeWidth={2.0} />
+                            </LinearGradient>
+                          </View>
+                        </View>
                       </View>
+                      <Text style={styles.emptyTitle}>Yuklar mavjud emas</Text>
+                      <Text style={styles.emptySubtitle}>Ushbu toifaga tegishli buyurtmalar topilmadi.</Text>
                     </View>
-                  </View>
-                  <Text style={styles.emptyTitle}>Yuklar mavjud emas</Text>
-                  <Text style={styles.emptySubtitle}>Siz tomoningizdan hali birorta ham yuk buyurtma berilmagan.</Text>
-                </View>
-              ) : (
-                <View style={{ gap: 12 }}>
-                  {myCreatedCargoes
-                    .filter(c => {
-                      if (myCargoesFilter === 'accepted') return c.status === 'accepted';
-                      if (myCargoesFilter === 'pending') return c.status === 'pending';
-                      return true;
-                    })
-                    .map((cargo) => (
+                  );
+                }
+
+                return (
+                  <View style={{ gap: 12 }}>
+                    {filteredList.map((cargo) => (
                       <View key={cargo.id} style={styles.clientLiveCargoCard}>
                         {/* Corner Status Tag */}
                         <View style={[
                           styles.cargoCornerTag,
-                          { backgroundColor: cargo.status === 'accepted' ? '#E8F5E9' : '#FFF3E0' }
+                          { 
+                            backgroundColor: 
+                              cargo.status === 'delivered' ? '#E8F5E9' : 
+                              cargo.status === 'delivered_pending_confirm' ? '#E8F5E9' : 
+                              cargo.status === 'transit' ? '#E3F2FD' : 
+                              cargo.status === 'accepted' ? '#E8F5E9' : '#FFF3E0' 
+                          }
                         ]}>
                           <Text style={[
                             styles.cargoCornerTagText,
-                            { color: cargo.status === 'accepted' ? '#2E7D32' : '#E65100' }
+                            { 
+                              color: 
+                                cargo.status === 'delivered' ? '#2E7D32' : 
+                                cargo.status === 'delivered_pending_confirm' ? '#2E7D32' : 
+                                cargo.status === 'transit' ? '#0D47A1' : 
+                                cargo.status === 'accepted' ? '#2E7D32' : '#E65100' 
+                            }
                           ]}>
-                            {cargo.status === 'accepted' ? 'Tayyor' : 'Kutilmoqda'}
+                            {
+                              cargo.status === 'delivered' ? 'Topshirildi' : 
+                              cargo.status === 'delivered_pending_confirm' ? 'Topshirildi' : 
+                              cargo.status === 'transit' ? 'Yo\'lda' : 
+                              cargo.status === 'accepted' ? 'Tayyor' : 'Kutilmoqda'
+                            }
                           </Text>
                         </View>
 
@@ -1324,21 +2371,193 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
                             <Text style={styles.liveCargoDetail}>{cargo.weight} • Taklif: <Text style={{ color: '#8E5BDC', fontWeight: 'bold' }}>{cargo.price}</Text></Text>
                           </View>
                         </View>
+
+                        {/* Qabul qildim confirmation button block */}
+                        {cargo.status === 'delivered_pending_confirm' && (
+                          <View style={{ marginTop: 12, borderTopWidth: 0.5, borderColor: '#F2F2F7', paddingTop: 12, gap: 8 }}>
+                            <Text style={{ fontSize: 13, color: '#3A3A3C', fontWeight: '600' }}>
+                              🚚 Haydovchi yukni topshirganini bildirdi. Tasdiqlaysizmi?
+                            </Text>
+                            <TouchableOpacity 
+                              style={{ 
+                                backgroundColor: '#34C759', 
+                                paddingVertical: 10, 
+                                borderRadius: 12, 
+                                alignItems: 'center',
+                                shadowColor: '#34C759',
+                                shadowOffset: { width: 0, height: 4 },
+                                shadowOpacity: 0.2,
+                                shadowRadius: 6,
+                                elevation: 3
+                              }}
+                              onPress={() => handleConfirmDelivery(cargo)}
+                            >
+                              <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 14 }}>Qabul qildim & Sharh yozish</Text>
+                            </TouchableOpacity>
+                          </View>
+                        )}
                       </View>
                     ))}
-                  
-                  {myCreatedCargoes.filter(c => {
-                    if (myCargoesFilter === 'accepted') return c.status === 'accepted';
-                    if (myCargoesFilter === 'pending') return c.status === 'pending';
-                    return true;
-                  }).length === 0 && (
-                    <View style={[styles.emptyContainer, { paddingTop: 40 }]}>
-                      <Text style={styles.emptyTitle}>Yuk topilmadi</Text>
-                      <Text style={styles.emptySubtitle}>Ushbu turkumda hech qanday yuk mavjud emas.</Text>
+                  </View>
+                );
+              })()}
+            </View>
+
+            <View style={{ height: 120 }} />
+          </ScrollView>
+
+          {/* Floating Action Button for Adding Cargo */}
+          <TouchableOpacity 
+            style={styles.floatingActionBtn}
+            activeOpacity={0.8}
+            onPress={() => toggleOrderForm(true)}
+          >
+            <LinearGradient colors={['#8E5BDC', '#5856D6']} style={StyleSheet.absoluteFill} />
+            <Text style={{ fontSize: 32, color: '#FFFFFF', fontWeight: 'bold', marginTop: -4 }}>+</Text>
+          </TouchableOpacity>
+          </>
+        )}
+
+        {/* TAB: DRIVERS (Client View) */}
+        {activeTab === 'Driver' && !isDriver && (
+          <ScrollView 
+            contentContainerStyle={{ paddingTop: 0, paddingBottom: 140 }} 
+            showsVerticalScrollIndicator={false}
+          >
+            {/* Header Page Title Block */}
+            <View style={[styles.clientStickyHeader, { paddingTop: insets.top + 16, flexDirection: 'row', alignItems: 'center', gap: 12 }]}>
+              <TouchableOpacity style={styles.headerBackBtnIconOnly} activeOpacity={0.7} onPress={() => handleTabPress('Home')}>
+                <ArrowLeft color="#8E5BDC" size={22} />
+              </TouchableOpacity>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.pageTitle}>Faol haydovchilar</Text>
+                <Text style={styles.pageSubtitle}>Yuklaringizni tashiyotgan haydovchilar ro'yxati</Text>
+              </View>
+            </View>
+
+            <View style={{ paddingHorizontal: 16, paddingTop: 12, gap: 16 }}>
+              {(() => {
+                const acceptedCargoesWithDrivers = myCreatedCargoes.filter(c => 
+                  c.driverPhone && (c.status === 'transit' || c.status === 'accepted' || c.status === 'delivered_pending_confirm' || c.status === 'delivered')
+                );
+
+                if (acceptedCargoesWithDrivers.length === 0) {
+                  return (
+                    <View style={styles.emptyContainer}>
+                      <View style={styles.iosPackageIllustrationContainer}>
+                        <View style={styles.iosPackageOuterRing}>
+                          <View style={styles.iosPackageMiddleRing}>
+                            <LinearGradient 
+                              colors={['#8E5BDC', '#5856D6']} 
+                              style={styles.iosPackageCentralPlate}
+                            >
+                              <Car color="#FFFFFF" size={28} strokeWidth={2.0} />
+                            </LinearGradient>
+                          </View>
+                        </View>
+                      </View>
+                      <Text style={styles.emptyTitle}>Faol haydovchilar yo'q</Text>
+                      <Text style={styles.emptySubtitle}>Sizning yuklaringizni hali hech qaysi haydovchi qabul qilmagan.</Text>
                     </View>
-                  )}
-                </View>
-              )}
+                  );
+                }
+
+                return acceptedCargoesWithDrivers.map((cargo) => {
+                  const cleanPhone = getCleanPhone(cargo.driverPhone);
+                  const profile = driverProfiles[cleanPhone] || {
+                    name: cargo.driverName || "Haydovchi",
+                    phone: cargo.driverPhone,
+                    carNumber: "Kiritilmagan",
+                    carOwnerName: "",
+                    carOwnerPhone: ""
+                  };
+
+                  return (
+                    <View key={cargo.id} style={[styles.clientLiveCargoCard, { padding: 16 }]}>
+                      {/* Driver Info Header */}
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 16 }}>
+                        <View style={[styles.liveCargoIconBox, { backgroundColor: '#8E5BDC1A', width: 48, height: 48, borderRadius: 24 }]}>
+                          {profile.faceImage ? (
+                            <Image source={{ uri: profile.faceImage }} style={{ width: '100%', height: '100%', borderRadius: 24 }} />
+                          ) : (
+                            <Text style={{ fontSize: 22 }}>👨‍✈️</Text>
+                          )}
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={{ fontSize: 16, fontWeight: '800', color: '#1C1C1E' }}>{profile.name}</Text>
+                          <Text style={{ fontSize: 13, color: '#8E8E93', fontWeight: '500', marginTop: 2 }}>
+                            Tel: {formatPhoneNumber(profile.phone || '')}
+                          </Text>
+                        </View>
+
+                        {/* Uzbek Style Premium License Plate */}
+                        {profile.carNumber && profile.carNumber !== 'Kiritilmagan' && (
+                          <View style={{ 
+                            borderWidth: 1.5, 
+                            borderColor: '#1C1C1E', 
+                            borderRadius: 6, 
+                            paddingHorizontal: 8, 
+                            paddingVertical: 3, 
+                            backgroundColor: '#FFFFFF',
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 4
+                          }}>
+                            <Text style={{ fontSize: 13, fontWeight: '900', color: '#1C1C1E', letterSpacing: 1 }}>
+                              {profile.carNumber}
+                            </Text>
+                            <View style={{ width: 1.5, height: 14, backgroundColor: '#1C1C1E' }} />
+                            <Text style={{ fontSize: 9, fontWeight: 'bold', color: '#0052B4' }}>UZ</Text>
+                          </View>
+                        )}
+                      </View>
+
+                      {/* Cargo Associated Detail Info Box */}
+                      <View style={{ backgroundColor: '#F8F9FC', borderRadius: 12, padding: 12, marginBottom: 16, borderLeftWidth: 3, borderLeftColor: '#8E5BDC' }}>
+                        <Text style={{ fontSize: 11, color: '#8E8E93', fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }}>
+                          Qabul qilingan yuk tafsiloti:
+                        </Text>
+                        <Text style={{ fontSize: 14, fontWeight: '800', color: '#1C1C1E', marginBottom: 2 }}>
+                          📦 {cargo.type}
+                        </Text>
+                        <Text style={{ fontSize: 12, color: '#3A3A3C', fontWeight: '500' }}>
+                          Yo'nalish: <Text style={{ fontWeight: '700' }}>{cargo.routeFrom} ➔ {cargo.routeTo}</Text>
+                        </Text>
+                        <Text style={{ fontSize: 12, color: '#3A3A3C', fontWeight: '500', marginTop: 2 }}>
+                          Narxi: <Text style={{ color: '#8E5BDC', fontWeight: '700' }}>{cargo.price}</Text> • Holati: <Text style={{ 
+                            fontWeight: '700', 
+                            color: cargo.status === 'delivered' ? '#2E7D32' : cargo.status === 'delivered_pending_confirm' ? '#E65100' : '#0D47A1'
+                          }}>{
+                            cargo.status === 'delivered' ? 'Topshirildi' : 
+                            cargo.status === 'delivered_pending_confirm' ? 'Kutilmoqda ⏳' : 'Yo\'lda 🚚'
+                          }</Text>
+                        </Text>
+                      </View>
+
+                      {/* Driver Actions buttons */}
+                      <View style={{ flexDirection: 'row', gap: 8 }}>
+                        <TouchableOpacity 
+                          style={{ flex: 1, backgroundColor: '#E8E2F6', borderRadius: 12, paddingVertical: 12, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6 }} 
+                          activeOpacity={0.8}
+                          onPress={() => Alert.alert('Qo\'ng\'iroq', `${profile.name} ga qo'ng'iroq qilinmoqda: ${profile.phone}`)}
+                        >
+                          <Phone color="#8E5BDC" size={16} />
+                          <Text style={{ color: '#8E5BDC', fontWeight: '700', fontSize: 13 }}>Bog'lanish</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity 
+                          style={{ flex: 1, backgroundColor: '#8E5BDC', borderRadius: 12, paddingVertical: 12, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6 }} 
+                          activeOpacity={0.8}
+                          onPress={() => handleStartChat(cargo)}
+                        >
+                          <MessageCircle color="#FFFFFF" size={16} />
+                          <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 13 }}>Chat xabari</Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  );
+                });
+              })()}
             </View>
 
             <View style={{ height: 120 }} />
@@ -1353,7 +2572,7 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
               <ScrollView contentContainerStyle={[styles.scrollContainer, { paddingTop: insets.top + 10 }]} showsVerticalScrollIndicator={false}>
                 {/* Header with Back Button */}
                 <View style={styles.pageHeaderWithBack}>
-                  <TouchableOpacity style={styles.headerBackBtn} activeOpacity={0.8} onPress={() => setActiveTab('Home')}>
+                  <TouchableOpacity style={styles.headerBackBtn} activeOpacity={0.8} onPress={() => handleTabPress('Home')}>
                     <ArrowLeft color="#8E5BDC" size={18} />
                     <Text style={styles.headerBackText}>Orqaga</Text>
                   </TouchableOpacity>
@@ -1363,44 +2582,200 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
                 <Text style={styles.pageSubtitle}>Yuk e'lonlari bo'yicha suhbatlar ro'yxati</Text>
 
                 <View style={styles.chatsList}>
-                  {chats.map((chat) => (
-                    <TouchableOpacity 
-                      key={chat.id} 
-                      style={styles.chatRow}
-                      onPress={() => setActiveChatId(chat.id)}
-                      activeOpacity={0.7}
-                    >
-                      <View style={styles.chatAvatar}>
-                        <Text style={{ fontSize: 22 }}>{chat.avatar}</Text>
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 }}>
-                          <Text style={styles.chatName}>{chat.name}</Text>
-                          <Text style={styles.chatTime}>{chat.time}</Text>
+                  {chats.map((chat) => {
+                    const isOnlineUser = (() => {
+                      if (chat.id === 'support') return true;
+                      const cargoId = chat.id.replace('chat_', '');
+                      const associatedCargo = cargoes.find(item => item.id === cargoId) || acceptedCargoes.find(item => item.id === cargoId) || myCreatedCargoes.find(item => item.id === cargoId);
+                      if (associatedCargo) {
+                        const partnerPhone = isDriver ? associatedCargo.ownerPhone : associatedCargo.driverPhone;
+                        const status = profileStatuses[getCleanPhone(partnerPhone)];
+                        return !!status?.isOnline;
+                      }
+                      return false;
+                    })();
+
+                    return (
+                      <TouchableOpacity 
+                        key={chat.id} 
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          backgroundColor: '#121214', // Premium dark Obsidian background
+                          borderRadius: 24,
+                          borderWidth: 1.5,
+                          borderColor: '#222226',
+                          padding: 16,
+                          marginBottom: 12,
+                          shadowColor: '#000',
+                          shadowOffset: { width: 0, height: 4 },
+                          shadowOpacity: 0.15,
+                          shadowRadius: 8,
+                          elevation: 3
+                        }}
+                        onPress={() => setActiveChatId(chat.id)}
+                        activeOpacity={0.8}
+                      >
+                        {/* Left Side: Avatar with Notification badge (top-right) and Active Status dot (bottom-right) */}
+                        <View style={{ position: 'relative', marginRight: 16 }}>
+                          <View style={{
+                            width: 60,
+                            height: 60,
+                            borderRadius: 30,
+                            backgroundColor: '#262629',
+                            justifyContent: 'center',
+                            alignItems: 'center',
+                            borderWidth: 2,
+                            borderColor: '#3A3A3C'
+                          }}>
+                            {chat.id === 'support' ? (
+                              <Text style={{ fontSize: 26 }}>🛡️</Text>
+                            ) : (() => {
+                              const partnerCleanPhone = getCleanPhone(chat.phone);
+                              const faceImage = profileStatuses[partnerCleanPhone]?.faceImage;
+                              return faceImage ? (
+                                <Image 
+                                  source={{ uri: faceImage }} 
+                                  style={{ width: '100%', height: '100%', borderRadius: 30 }} 
+                                />
+                              ) : (
+                                <LinearGradient
+                                  colors={chat.avatar === '👨‍✈️' ? ['#FF9500', '#FF5E00'] : ['#8E5BDC', '#5856D6']}
+                                  style={{ width: '100%', height: '100%', borderRadius: 28, justifyContent: 'center', alignItems: 'center' }}
+                                >
+                                  <Text style={{ fontSize: 28 }}>{chat.avatar || '👤'}</Text>
+                                </LinearGradient>
+                              );
+                            })()}
+                          </View>
+
+                          {/* Top-Right Notification Red Badge (white number) */}
+                          {chat.unread > 0 && (
+                            <View style={{
+                              position: 'absolute',
+                              top: -4,
+                              right: -4,
+                              backgroundColor: '#FF3B30',
+                              width: 22,
+                              height: 22,
+                              borderRadius: 11,
+                              justifyContent: 'center',
+                              alignItems: 'center',
+                              borderWidth: 2,
+                              borderColor: '#121214',
+                              zIndex: 10
+                            }}>
+                              <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '900' }}>
+                                {chat.unread}
+                              </Text>
+                            </View>
+                          )}
+
+                          {/* Bottom-Right Glowing Turquoise Active status indicator dot */}
+                          {isOnlineUser && (
+                            <View style={{
+                              position: 'absolute',
+                              bottom: -1,
+                              right: 1,
+                              backgroundColor: '#00F0FF', // Glowing cyan indicator
+                              width: 14,
+                              height: 14,
+                              borderRadius: 7,
+                              borderWidth: 2.5,
+                              borderColor: '#121214',
+                              shadowColor: '#00F0FF',
+                              shadowOffset: { width: 0, height: 0 },
+                              shadowOpacity: 1,
+                              shadowRadius: 4,
+                              elevation: 4,
+                              zIndex: 9
+                            }} />
+                          )}
                         </View>
-                        <Text style={styles.chatLastMsg} numberOfLines={1}>{chat.lastMessage}</Text>
-                      </View>
-                      {chat.unread > 0 && (
-                        <View style={styles.unreadBadge}>
-                          <Text style={styles.unreadText}>{chat.unread}</Text>
+
+                        {/* Middle: Name and Last Message */}
+                        <View style={{ flex: 1, justifyContent: 'center' }}>
+                          <Text 
+                            style={{ 
+                              color: '#FFFFFF', 
+                              fontSize: 18, 
+                              fontWeight: '800', 
+                              letterSpacing: 0.3 
+                            }} 
+                            numberOfLines={1}
+                          >
+                            {chat.name}
+                          </Text>
+                          <Text 
+                            style={{ 
+                              color: '#8E8E93', 
+                              fontSize: 14, 
+                              fontWeight: '500', 
+                              marginTop: 4 
+                            }} 
+                            numberOfLines={1}
+                          >
+                            {chat.lastMessage}
+                          </Text>
                         </View>
-                      )}
-                    </TouchableOpacity>
-                  ))}
+
+                        {/* Right: Round white Arrow Button */}
+                        <View style={{
+                          width: 44,
+                          height: 44,
+                          borderRadius: 22,
+                          backgroundColor: '#FFFFFF',
+                          justifyContent: 'center',
+                          alignItems: 'center',
+                          marginLeft: 12
+                        }}>
+                          <ArrowLeft color="#000000" size={20} style={{ transform: [{ rotate: '180deg' }] }} />
+                        </View>
+                      </TouchableOpacity>
+                    );
+                  })}
                 </View>
               </ScrollView>
             ) : (
               // Active chat message thread view (Direct messaging overlay)
-              <KeyboardAvoidingView 
-                style={styles.flex1} 
-                behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-                keyboardVerticalOffset={Platform.OS === 'ios' ? 44 : 0}
+              <View 
+                style={[
+                  styles.flex1, 
+                  { 
+                    paddingBottom: keyboardHeight > 0 ? keyboardHeight - (Platform.OS === 'ios' ? insets.bottom - 3 : 42) : 0 
+                  }
+                ]}
               >
-                <View style={[styles.threadHeader, { paddingTop: insets.top + 10 }]}>
+                 <View style={[styles.threadHeader, { paddingTop: insets.top + 10, justifyContent: 'space-between', alignItems: 'center' }]}>
                   <TouchableOpacity style={styles.threadBackBtn} onPress={() => setActiveChatId(null)}>
                     <ArrowLeft color="#8E5BDC" size={24} />
                   </TouchableOpacity>
-                  <Text style={styles.threadName}>{chats.find(c => c.id === activeChatId)?.name}</Text>
+                  <View style={{ alignItems: 'center' }}>
+                    <Text style={styles.threadName}>{chats.find(c => c.id === activeChatId)?.name}</Text>
+                    {(() => {
+                      const chatObj = chats.find(c => c.id === activeChatId);
+                      if (chatObj && chatObj.id !== 'support') {
+                        const associatedCargo = cargoes.find(item => item.id === chatObj.id.replace('chat_', '')) || acceptedCargoes.find(item => item.id === chatObj.id.replace('chat_', '')) || myCreatedCargoes.find(item => item.id === chatObj.id.replace('chat_', ''));
+                        const partnerPhone = associatedCargo 
+                          ? (isDriver ? associatedCargo.ownerPhone : associatedCargo.driverPhone) 
+                          : chatObj.phone;
+
+                        const status = profileStatuses[getCleanPhone(partnerPhone)];
+                        return (
+                          <Text style={{ fontSize: 11, color: status?.isOnline ? '#32D74B' : '#8E8E93', fontWeight: '700', marginTop: 2 }}>
+                            {status?.isOnline ? '● Onlayn' : 'Oflayn'}
+                          </Text>
+                        );
+                      } else if (chatObj?.id === 'support') {
+                        return (
+                          <Text style={{ fontSize: 11, color: '#32D74B', fontWeight: '700', marginTop: 2 }}>
+                            ● Onlayn
+                          </Text>
+                        );
+                      }
+                      return null;
+                    })()}
+                  </View>
                   <View style={{ width: 40 }} />
                 </View>
 
@@ -1410,25 +2785,151 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
                   showsVerticalScrollIndicator={false}
                   ref={(ref) => setTimeout(() => ref?.scrollToEnd({ animated: true }), 100)}
                 >
-                  {chats.find(c => c.id === activeChatId)?.messages.map((msg) => (
-                    <View 
-                      key={msg.id} 
-                      style={[
-                        styles.msgBubble, 
-                        msg.isSender ? styles.msgBubbleSender : styles.msgBubbleReceiver
-                      ]}
-                    >
-                      <Text style={[styles.msgText, msg.isSender ? styles.msgTextSender : styles.msgTextReceiver]}>
-                        {msg.text}
-                      </Text>
-                      <Text style={[styles.msgTime, msg.isSender ? styles.msgTimeSender : styles.msgTimeReceiver]}>
-                        {msg.time}
-                      </Text>
-                    </View>
-                  ))}
+                  {chats.find(c => c.id === activeChatId)?.messages.map((msg) => {
+                    const hasMedia = msg.media && msg.media.length > 0;
+                    return (
+                      <View 
+                        key={msg.id} 
+                        style={[
+                          styles.msgBubbleContainer,
+                          msg.isSender ? { alignItems: 'flex-end' } : { alignItems: 'flex-start' },
+                          { marginBottom: 12 }
+                        ]}
+                      >
+                        <View 
+                          style={[
+                            styles.msgBubble, 
+                            msg.isSender ? styles.msgBubbleSender : styles.msgBubbleReceiver,
+                            hasMedia ? { padding: 4, borderRadius: 20 } : {}
+                          ]}
+                        >
+                          {/* Attached Media Render Grid */}
+                          {hasMedia && (
+                            <View style={{ 
+                              flexDirection: 'row', 
+                              flexWrap: 'wrap', 
+                              gap: 4, 
+                              maxWidth: 240, 
+                              marginBottom: msg.text ? 8 : 0,
+                              borderRadius: 16,
+                              overflow: 'hidden'
+                            }}>
+                              {msg.media.map((med: any, idx: number) => {
+                                const isVideo = med.type === 'video';
+                                return (
+                                  <View key={idx} style={{ 
+                                    width: msg.media.length === 1 ? 232 : 114, 
+                                    height: msg.media.length === 1 ? 160 : 110, 
+                                    backgroundColor: '#E5E5EA',
+                                    borderRadius: 12,
+                                    overflow: 'hidden',
+                                    position: 'relative'
+                                  }}>
+                                    <Image source={{ uri: med.uri }} style={{ width: '100%', height: '100%', resizeMode: 'cover' }} />
+                                    {isVideo && (
+                                      <View style={{ 
+                                        position: 'absolute', 
+                                        top: '50%', 
+                                        left: '50%', 
+                                        transform: [{ translateX: -18 }, { translateY: -18 }], 
+                                        width: 36, 
+                                        height: 36, 
+                                        borderRadius: 18, 
+                                        backgroundColor: 'rgba(0,0,0,0.6)', 
+                                        justifyContent: 'center', 
+                                        alignItems: 'center' 
+                                      }}>
+                                        <Text style={{ color: '#FFFFFF', fontSize: 14, marginLeft: 2 }}>▶️</Text>
+                                      </View>
+                                    )}
+                                  </View>
+                                );
+                              })}
+                            </View>
+                          )}
+
+                          {msg.text ? (
+                            <Text style={[
+                              styles.msgText, 
+                              msg.isSender ? styles.msgTextSender : styles.msgTextReceiver,
+                              hasMedia ? { paddingHorizontal: 12, paddingVertical: 6 } : {}
+                            ]}>
+                              {msg.text}
+                            </Text>
+                          ) : null}
+                          
+                          <Text style={[
+                            styles.msgTime, 
+                            msg.isSender ? styles.msgTimeSender : styles.msgTimeReceiver,
+                            hasMedia ? { paddingHorizontal: 12, paddingBottom: 6 } : {}
+                          ]}>
+                            {msg.time}
+                          </Text>
+                        </View>
+                      </View>
+                    );
+                  })}
                 </ScrollView>
 
+                {/* Horizontal Attachment Previews */}
+                {selectedChatMedia.length > 0 && (
+                  <View style={{ 
+                    flexDirection: 'row', 
+                    gap: 10, 
+                    paddingHorizontal: 16, 
+                    paddingVertical: 10, 
+                    backgroundColor: '#F8F9FC', 
+                    borderTopWidth: 1, 
+                    borderColor: '#E5E5EA' 
+                  }}>
+                    {selectedChatMedia.map((item, index) => (
+                      <View key={index} style={{ width: 60, height: 60, borderRadius: 10, overflow: 'hidden', position: 'relative', backgroundColor: '#E5E5EA' }}>
+                        <Image source={{ uri: item.uri }} style={{ width: '100%', height: '100%' }} />
+                        {item.type === 'video' && (
+                          <View style={{ position: 'absolute', bottom: 4, right: 4, backgroundColor: 'rgba(0,0,0,0.6)', paddingHorizontal: 4, borderRadius: 4 }}>
+                            <Text style={{ color: '#FFFFFF', fontSize: 8 }}>VIDEO</Text>
+                          </View>
+                        )}
+                        <TouchableOpacity 
+                          onPress={() => setSelectedChatMedia(prev => prev.filter((_, idx) => idx !== index))}
+                          activeOpacity={0.7}
+                          style={{ 
+                            position: 'absolute', 
+                            top: 2, 
+                            right: 2, 
+                            backgroundColor: 'rgba(0,0,0,0.6)', 
+                            width: 18, 
+                            height: 18, 
+                            borderRadius: 9, 
+                            justifyContent: 'center', 
+                            alignItems: 'center' 
+                          }}
+                        >
+                          <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 10 }}>✕</Text>
+                        </TouchableOpacity>
+                      </View>
+                    ))}
+                  </View>
+                )}
+
                 <View style={[styles.threadInputRow, { paddingBottom: insets.bottom + 10 }]}>
+                  {/* Plus Icon to Add Media */}
+                  <TouchableOpacity 
+                    onPress={handlePickChatMedia}
+                    activeOpacity={0.7}
+                    style={{ 
+                      width: 36, 
+                      height: 36, 
+                      borderRadius: 18, 
+                      backgroundColor: '#F2F2F7', 
+                      justifyContent: 'center', 
+                      alignItems: 'center',
+                      marginRight: 8 
+                    }}
+                  >
+                    <PlusCircle color="#8E5BDC" size={22} />
+                  </TouchableOpacity>
+
                   <TextInput 
                     style={styles.threadInput}
                     placeholder="Xabar yozing..."
@@ -1441,7 +2942,7 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
                     <Send color="#FFFFFF" size={20} />
                   </TouchableOpacity>
                 </View>
-              </KeyboardAvoidingView>
+              </View>
             )}
           </View>
         )}
@@ -1451,14 +2952,38 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
       {(!activeChatId || activeTab !== 'Chat') && (
         <View style={[styles.menuBarContainer, { bottom: insets.bottom + 15 }]}>
           <View style={styles.menuBar}>
-            {tabs.map((tab) => {
+            {/* Sliding Active Pill */}
+            <Animated.View style={{
+              position: 'absolute',
+              top: 8,
+              bottom: 8,
+              left: 0,
+              width: (width - 40) / 5, // Total width is screen minus 24 (container margins) minus 16 (menu padding)
+              backgroundColor: '#8E5BDC1A',
+              borderRadius: 20,
+              zIndex: 0,
+              transform: [{
+                translateX: menuIndicatorAnim.interpolate({
+                  inputRange: [0, 1, 2, 3, 4],
+                  outputRange: [
+                    8, // padding left
+                    8 + ((width - 40) / 5) * 1,
+                    8 + ((width - 40) / 5) * 2,
+                    8 + ((width - 40) / 5) * 3,
+                    8 + ((width - 40) / 5) * 4
+                  ]
+                })
+              }]
+            }} />
+            
+            {tabs.map((tab, index) => {
               const Icon = tab.icon;
-              const isActive = activeTab === tab.name;
+              const isActive = activeTabUI === tab.name;
 
               return (
                 <TouchableOpacity 
                   key={tab.name} 
-                  style={styles.tabItem}
+                  style={[styles.tabItem, isActive && styles.tabItemActive]}
                   onPress={() => handleTabPress(tab.name)}
                   activeOpacity={0.7}
                 >
@@ -1520,7 +3045,7 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
                   />
                 </View>
                 <Text style={styles.profileName}>
-                  {userData?.firstName || 'Mehmon'} {userData?.lastName || ''}
+                  {userData?.firstName || ''} {userData?.lastName || ''}
                 </Text>
                 <Text style={styles.profileRole}>
                   {isDriver ? `Haydovchi (${userData?.carNumber || 'Faol'})` : 'Tezkor Yukchi foydalanuvchisi'}
@@ -1593,19 +3118,6 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
                   <LogOut color="#FF3B30" size={20} strokeWidth={2} />
                 </View>
                 <Text style={styles.dangerLabel}>Hisobdan chiqish</Text>
-              </TouchableOpacity>
-              
-              <View style={styles.dangerSeparator} />
-
-              <TouchableOpacity 
-                style={styles.dangerItem} 
-                activeOpacity={0.7}
-                onPress={() => setShowDeleteAlert(true)}
-              >
-                <View style={[styles.itemIconContainer, { backgroundColor: '#F2F2F7' }]}>
-                  <UserX color="#1A1A1A" size={20} strokeWidth={2} />
-                </View>
-                <Text style={[styles.dangerLabel, { color: '#1A1A1A' }]}>Hisobni o'chirish</Text>
               </TouchableOpacity>
             </View>
             
@@ -1747,7 +3259,7 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
                     </View>
                     <View style={styles.detailTextBox}>
                       <Text style={styles.detailLabelCustom}>Mashina davlat raqami</Text>
-                      <Text style={styles.detailValueCustom}>{userData?.carNumber || '10 | A201AE'}</Text>
+                      <Text style={styles.detailValueCustom}>{userData?.carNumber || 'Kiritilmagan'}</Text>
                     </View>
                   </View>
                   <View style={styles.detailItemSeparatorCustom} />
@@ -1908,7 +3420,13 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
               <Text style={{ fontSize: 14, color: '#8E8E93', fontWeight: '600', marginBottom: 4 }}>
                 Joriy hafta balansi
               </Text>
-              <Text style={{ fontSize: 28, fontWeight: '900', color: '#1A1A1A' }}>0 UZS</Text>
+              <Text style={{ fontSize: 28, fontWeight: '900', color: '#1A1A1A' }}>
+                {(() => {
+                  const completed = acceptedCargoes.filter(c => c.status === 'delivered_pending_confirm' || c.status === 'delivered');
+                  const total = completed.reduce((sum, cargo) => sum + parsePrice(cargo.price), 0);
+                  return total.toLocaleString('uz-UZ').replace(/,/g, ' ');
+                })()} UZS
+              </Text>
             </View>
 
             {/* Simulated 7-day Bar Chart */}
@@ -1917,26 +3435,66 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
                 Oxirgi 7 kunlik statistika
               </Text>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', height: 120, alignItems: 'flex-end', paddingTop: 10 }}>
-                {['Dush', 'Sesh', 'Chor', 'Pay', 'Jum', 'Shan', 'Yak'].map((day) => (
-                  <View key={day} style={{ alignItems: 'center', width: '12%' }}>
-                    {/* Simulated zero bar */}
-                    <View style={{ width: 8, height: 4, borderRadius: 4, backgroundColor: '#E5E5EA', marginBottom: 8 }} />
-                    <Text style={{ fontSize: 10, color: '#8E8E93', fontWeight: '700' }}>{day}</Text>
-                  </View>
-                ))}
+                {(() => {
+                  const weeklyData = getDriverWeeklyStats();
+                  const maxVal = Math.max(...weeklyData.map(d => d.spent), 100000);
+                  
+                  return weeklyData.map((item, i) => {
+                    const heightPercent = maxVal > 0 ? (item.spent / maxVal) * 100 : 0;
+                    return (
+                      <View key={i} style={{ alignItems: 'center', width: '12%' }}>
+                        {item.spent > 0 ? (
+                          <View style={{ width: 8, height: `${Math.max(heightPercent, 10)}%`, borderRadius: 4, backgroundColor: '#34C759', marginBottom: 8 }} />
+                        ) : (
+                          <View style={{ width: 8, height: 4, borderRadius: 4, backgroundColor: '#E5E5EA', marginBottom: 8 }} />
+                        )}
+                        <Text style={{ fontSize: 10, color: '#8E8E93', fontWeight: '700' }}>{item.d}</Text>
+                      </View>
+                    );
+                  });
+                })()}
               </View>
             </View>
 
-            {/* Empty state list of transactions */}
-            <View style={{ alignItems: 'center', justifyContent: 'center', paddingVertical: 40 }}>
-              <TrendingUp color="#C7C7CC" size={54} strokeWidth={1.5} />
-              <Text style={{ fontSize: 16, fontWeight: '800', color: '#1C1C1E', marginTop: 16, marginBottom: 6 }}>
-                Hozircha daromadlar mavjud emas
-              </Text>
-              <Text style={{ fontSize: 13, color: '#8E8E93', textAlign: 'center', paddingHorizontal: 24, lineHeight: 18, fontWeight: '500' }}>
-                Buyurtmalarni muvaffaqiyatli qabul qiling va yakunlab daromad olishni boshlang!
-              </Text>
-            </View>
+            {/* List of transactions / trips completed */}
+            {(() => {
+              const completedTrips = acceptedCargoes.filter(c => c.status === 'delivered_pending_confirm' || c.status === 'delivered');
+              if (completedTrips.length === 0) {
+                return (
+                  <View style={{ alignItems: 'center', justifyContent: 'center', paddingVertical: 40 }}>
+                    <TrendingUp color="#C7C7CC" size={54} strokeWidth={1.5} />
+                    <Text style={{ fontSize: 16, fontWeight: '800', color: '#1C1C1E', marginTop: 16, marginBottom: 6 }}>
+                      Hozircha daromadlar mavjud emas
+                    </Text>
+                    <Text style={{ fontSize: 13, color: '#8E8E93', textAlign: 'center', paddingHorizontal: 24, lineHeight: 18, fontWeight: '500' }}>
+                      Buyurtmalarni muvaffaqiyatli qabul qiling va yakunlab daromad olishni boshlang!
+                    </Text>
+                  </View>
+                );
+              }
+
+              return (
+                <View style={{ paddingHorizontal: 16, marginTop: 8 }}>
+                  <Text style={{ fontSize: 16, fontWeight: '800', color: '#1C1C1E', marginBottom: 12 }}>
+                    Tugallangan safarlar ro'yxati
+                  </Text>
+                  <View style={{ gap: 12 }}>
+                    {completedTrips.map((cargo) => (
+                      <View key={cargo.id} style={[styles.clientLiveCargoCard, { padding: 14, backgroundColor: '#FFFFFF' }]}>
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={{ fontSize: 14, fontWeight: '800', color: '#1C1C1E' }}>📦 {cargo.type}</Text>
+                            <Text style={{ fontSize: 12, color: '#8E8E93', marginTop: 4 }}>{cargo.routeFrom} ➔ {cargo.routeTo}</Text>
+                            <Text style={{ fontSize: 11, color: '#C7C7CC', marginTop: 2 }}>{cargo.date}</Text>
+                          </View>
+                          <Text style={{ fontSize: 15, fontWeight: '800', color: '#34C759' }}>+{cargo.price}</Text>
+                        </View>
+                      </View>
+                    ))}
+                  </View>
+                </View>
+              );
+            })()}
           </ScrollView>
         </View>
       </Modal>
@@ -1988,6 +3546,157 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
               </Text>
             </View>
           </ScrollView>
+        </View>
+      </Modal>
+
+      {/* Review & Delivery Confirmation Modal */}
+      <Modal
+        visible={reviewModalVisible}
+        animationType="slide"
+        statusBarTranslucent={true}
+        transparent={true}
+        onRequestClose={() => setReviewModalVisible(false)}
+      >
+        <View style={{ flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.6)', justifyContent: 'flex-end' }}>
+          <KeyboardAvoidingView 
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            style={{ backgroundColor: '#FFFFFF', borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingHorizontal: 24, paddingTop: 24, paddingBottom: insets.bottom + 24 }}
+          >
+            <View style={{ alignItems: 'center', marginBottom: 20 }}>
+              <View style={{ width: 40, height: 5, borderRadius: 2.5, backgroundColor: '#E5E5EA', marginBottom: 16 }} />
+              <Text style={{ fontSize: 20, fontWeight: '900', color: '#1C1C1E' }}>Haydovchini baholash</Text>
+              <Text style={{ fontSize: 13, color: '#8E8E93', textAlign: 'center', marginTop: 4 }}>
+                Sizning fikringiz xizmat sifatini oshirishga yordam beradi
+              </Text>
+            </View>
+
+            {/* Star Rating Interactive Indicator */}
+            <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 12, marginBottom: 24 }}>
+              {[1, 2, 3, 4, 5].map((star) => (
+                <TouchableOpacity 
+                  key={star} 
+                  activeOpacity={0.7} 
+                  onPress={() => setReviewRating(star)}
+                >
+                  <Star 
+                    color={star <= reviewRating ? '#FFCC00' : '#C7C7CC'} 
+                    fill={star <= reviewRating ? '#FFCC00' : 'none'} 
+                    size={36} 
+                  />
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            {/* Cargo Image Upload Button */}
+            {/* Cargo Image Upload Button */}
+            <TouchableOpacity 
+              activeOpacity={0.8}
+              onPress={handlePickReviewImage}
+              style={{ 
+                flexDirection: 'row', 
+                alignItems: 'center', 
+                justifyContent: 'center', 
+                gap: 8, 
+                borderWidth: 1, 
+                borderColor: '#E5E5EA', 
+                borderStyle: 'dashed', 
+                borderRadius: 16, 
+                paddingVertical: 14, 
+                backgroundColor: '#F8F9FC',
+                marginBottom: selectedReviewImage ? 12 : 20
+              }}
+            >
+              <Camera color="#8E5BDC" size={20} />
+              <Text style={{ color: '#8E5BDC', fontWeight: '700', fontSize: 14 }}>
+                {selectedReviewImage ? 'Rasmni o\'zgartirish' : 'Yuk rasmini yuklash'}
+              </Text>
+            </TouchableOpacity>
+
+            {selectedReviewImage && (
+              <View style={{ position: 'relative', width: '100%', height: 160, borderRadius: 16, overflow: 'hidden', marginBottom: 20 }}>
+                <Image source={{ uri: selectedReviewImage }} style={{ width: '100%', height: '100%', borderRadius: 16 }} />
+                <TouchableOpacity 
+                  onPress={() => setSelectedReviewImage(null)}
+                  activeOpacity={0.7}
+                  style={{ 
+                    position: 'absolute', 
+                    top: 10, 
+                    right: 10, 
+                    backgroundColor: 'rgba(0,0,0,0.6)', 
+                    width: 32, 
+                    height: 32, 
+                    borderRadius: 16, 
+                    justifyContent: 'center', 
+                    alignItems: 'center' 
+                  }}
+                >
+                  <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 14 }}>✕</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+
+            {/* Review Comment Input */}
+            <Text style={{ fontSize: 13, color: '#1C1C1E', fontWeight: '800', marginBottom: 8, textTransform: 'uppercase', letterSpacing: 0.5 }}>
+              Sizning sharhingiz
+            </Text>
+            <TextInput
+              style={{
+                backgroundColor: '#F2F2F7',
+                borderRadius: 16,
+                paddingHorizontal: 16,
+                paddingVertical: 12,
+                fontSize: 14,
+                color: '#1C1C1E',
+                height: 100,
+                textAlignVertical: 'top',
+                marginBottom: 16,
+                fontWeight: '500'
+              }}
+              placeholder="Yetkazib berish qanday o'tdi? Takliflaringiz yoki izohlaringiz..."
+              placeholderTextColor="#8E8E93"
+              multiline={true}
+              value={reviewText}
+              onChangeText={setReviewText}
+            />
+
+            {/* Anonymous Toggle Checkbox Row */}
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8, marginBottom: 24 }}>
+              <View>
+                <Text style={{ fontSize: 15, fontWeight: '700', color: '#1C1C1E' }}>Anonim yozish</Text>
+                <Text style={{ fontSize: 12, color: '#8E8E93', fontWeight: '500', marginTop: 2 }}>
+                  Ismingiz o'rniga "Anonim" deb ko'rsatiladi
+                </Text>
+              </View>
+              <Switch
+                value={reviewIsAnonymous}
+                onValueChange={setReviewIsAnonymous}
+                trackColor={{ false: '#767577', true: '#34C759' }}
+                thumbColor={Platform.OS === 'ios' ? '#FFFFFF' : reviewIsAnonymous ? '#FFFFFF' : '#f4f3f4'}
+              />
+            </View>
+
+            {/* Submit & Cancel Buttons */}
+            <View style={{ gap: 12 }}>
+              <TouchableOpacity 
+                activeOpacity={0.8}
+                onPress={handleSubmitReview}
+                style={{ borderRadius: 16, overflow: 'hidden' }}
+              >
+                <LinearGradient colors={['#8E5BDC', '#5856D6']} style={{ paddingVertical: 16, alignItems: 'center', justifyContent: 'center' }}>
+                  <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 15 }}>Sharh yuborish & Yakunlash</Text>
+                </LinearGradient>
+              </TouchableOpacity>
+
+              <TouchableOpacity 
+                activeOpacity={0.7}
+                onPress={() => { setReviewModalVisible(false); setSelectedReviewImage(null); }}
+                style={{ paddingVertical: 12, alignItems: 'center' }}
+              >
+                <Text style={{ color: '#FF3B30', fontWeight: '700', fontSize: 14 }}>Orqaga</Text>
+              </TouchableOpacity>
+            </View>
+
+          </KeyboardAvoidingView>
         </View>
       </Modal>
 
@@ -2900,9 +4609,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row', backgroundColor: '#FFFFFF', borderRadius: 30, paddingHorizontal: 8, paddingVertical: 10,
     alignItems: 'center', justifyContent: 'space-between', width: '100%',
     shadowColor: '#000', shadowOffset: { width: 0, height: 10 }, shadowOpacity: 0.1, shadowRadius: 20, elevation: 10,
-    borderWidth: 0.5, borderColor: '#E5E5EA',
+    borderWidth: 0.5, borderColor: '#E5E5EA', position: 'relative', overflow: 'hidden'
   },
-  tabItem: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 4 },
+  tabItem: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 8, borderRadius: 20, zIndex: 2 },
+  tabItemActive: { }, // Removed static background since sliding pill handles it
   iconWrapper: { marginBottom: 4 },
   tabLabel: { fontSize: 10, fontWeight: '600', color: '#8E8E93' },
   tabLabelActive: { color: '#8E5BDC' },
@@ -3988,6 +5698,244 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '900',
     letterSpacing: -0.2,
+  },
+  // Styled Search Bar (Uiverse inspired)
+  iosSearchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF', // Light variant background
+    borderWidth: 1,
+    borderColor: '#E5E5EA', // Light border
+    borderRadius: 8, // 0.5rem
+    paddingLeft: 12,
+    paddingRight: 6,
+    height: 40,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0,
+    elevation: 0,
+  },
+  iosSearchInput: {
+    flex: 1,
+    fontSize: 14,
+    color: '#1C1C1E',
+    padding: 0,
+    height: '100%',
+  },
+  searchKbdBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#F4F4F5', // Light muted background
+    borderWidth: 1,
+    borderColor: '#E5E5EA',
+    borderRadius: 4,
+    paddingHorizontal: 6,
+    height: 24,
+  },
+  searchKbdText: {
+    fontSize: 10,
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+    fontWeight: '600',
+    color: '#9C9C9C',
+  },
+  segmentedControl: {
+    flexDirection: 'row',
+    backgroundColor: '#F2F2F7',
+    borderRadius: 9,
+    padding: 2,
+    position: 'relative',
+    height: 34,
+    marginTop: 12,
+  },
+  segmentedActiveBg: {
+    position: 'absolute',
+    top: 2,
+    bottom: 2,
+    backgroundColor: '#8E5BDC', // Purple sliding pill
+    borderRadius: 7,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.15,
+    shadowRadius: 2,
+    elevation: 2,
+  },
+  segmentBtn: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    zIndex: 2,
+  },
+  segmentBtnText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#8E8E93',
+  },
+  segmentBtnTextActive: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+  },
+  floatingActionBtn: {
+    position: 'absolute',
+    right: 20,
+    bottom: 110,
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#8E5BDC',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.35,
+    shadowRadius: 10,
+    elevation: 8,
+    overflow: 'hidden',
+  },
+
+  // Driver Dashboard New Styles
+  chartCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#EFEFF4',
+  },
+  chartBarsContainer: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-end',
+    height: 150,
+    paddingTop: 10,
+  },
+  chartBarCol: {
+    alignItems: 'center',
+    flex: 1,
+  },
+  chartBarBg: {
+    width: 24,
+    height: 100,
+    backgroundColor: '#F2F2F7',
+    borderRadius: 12,
+    justifyContent: 'flex-end',
+    overflow: 'hidden',
+    marginBottom: 8,
+  },
+  chartBarFill: {
+    width: '100%',
+    borderRadius: 12,
+  },
+  chartBarLabel: {
+    fontSize: 11,
+    color: '#8E8E93',
+    fontWeight: '700',
+  },
+  weightStatCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#EFEFF4',
+  },
+  weightStatIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 12,
+  },
+  weightStatTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#1C1C1E',
+    marginBottom: 2,
+  },
+  weightStatDesc: {
+    fontSize: 12,
+    color: '#8E8E93',
+    fontWeight: '500',
+  },
+  weightStatPrice: {
+    fontSize: 16,
+    fontWeight: '900',
+    color: '#1C1C1E',
+  },
+  reviewCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#EFEFF4',
+  },
+  reviewHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+  reviewAvatar: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#F2F2F7',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 10,
+  },
+  reviewAuthor: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#1C1C1E',
+  },
+  reviewDate: {
+    fontSize: 11,
+    color: '#8E8E93',
+    fontWeight: '500',
+  },
+  reviewStars: {
+    flexDirection: 'row',
+    gap: 2,
+  },
+  reviewText: {
+    fontSize: 13,
+    color: '#3A3A3C',
+    lineHeight: 18,
+    fontWeight: '500',
+  },
+  segmentedControlFourWay: {
+    flexDirection: 'row',
+    backgroundColor: '#F2F2F7',
+    borderRadius: 14,
+    padding: 3,
+    position: 'relative',
+    height: 44,
+    marginTop: 12,
+    alignItems: 'center',
+  },
+  segmentedActiveBgFourWay: {
+    position: 'absolute',
+    top: 3,
+    bottom: 3,
+    backgroundColor: '#8E5BDC',
+    borderRadius: 11,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.15,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  segmentBtnFourWay: {
+    flex: 1,
+    height: '100%',
+    justifyContent: 'center',
+    alignItems: 'center',
+    zIndex: 2,
+  },
+  segmentBtnTextFourWay: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#8E8E93',
   },
 });
 

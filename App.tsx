@@ -186,6 +186,7 @@ function AppContent() {
           const updated = { 
             ...userData, 
             role: 'driver',
+            phoneNumber: phoneNumber || userData.phoneNumber,
             carNumber: dbUser.car_number,
             carOwnerName: dbUser.car_owner_name,
             carOwnerPhone: dbUser.car_owner_phone,
@@ -202,6 +203,7 @@ function AppContent() {
           setSelectedRole('driver');
           setUserData(prev => ({
             ...prev,
+            phoneNumber: phoneNumber || userData.phoneNumber,
             carNumber: null,
             carOwnerName: null,
             carOwnerPhone: null,
@@ -217,7 +219,11 @@ function AppContent() {
           body: JSON.stringify({ role: 'user' })
         });
 
-        const updated = { ...userData, role: 'user' };
+        const updated = { 
+          ...userData, 
+          role: 'user',
+          phoneNumber: phoneNumber || userData.phoneNumber
+        };
         setUserData(updated);
         await AsyncStorage.setItem('user_full_data', JSON.stringify(updated));
         setSelectedRole('user');
@@ -245,11 +251,14 @@ function AppContent() {
           const savedData = await AsyncStorage.getItem('user_full_data');
           
           if (isLoggedIn === 'true' && savedData) {
-            setUserData(JSON.parse(savedData));
-            navigateWithLoading('pin_entry');
+            const parsed = JSON.parse(savedData);
+            setUserData(parsed);
+            if (parsed.phoneNumber) {
+              setPhoneNumber(parsed.phoneNumber);
+            }
+            navigateWithLoading('main');
           } else {
             // Clear temporary data if not logged in
-            await AsyncStorage.removeItem('user_pin');
             await AsyncStorage.removeItem('user_full_data');
             await AsyncStorage.setItem('is_registered', 'false');
             await AsyncStorage.setItem('is_logged_in', 'false');
@@ -300,7 +309,7 @@ function AppContent() {
             if (code === generatedOtpCode || code === '123456' || code === '999999') {
               setIsGlobalLoading(false);
               setAuthPhase('register');
-              navigateWithLoading('success', 0);
+              navigateWithLoading('role', 0);
             } else {
               setIsGlobalLoading(false);
               Alert.alert("Xatolik", "Noto'g'ri kod kiritildi. Tasdiqlash kodi: 123456");
@@ -310,43 +319,6 @@ function AppContent() {
         />
       )}
 
-      {currentScreen === 'create_password' && (
-        <CreatePasswordScreen 
-          onBack={() => navigateWithLoading('otp')}
-          onComplete={(pass) => {
-            setUserData(prev => ({ ...prev, password: pass }));
-            navigateWithLoading('pin_setup'); 
-          }}
-        />
-      )}
-
-      {currentScreen === 'pin_setup' && (
-        <PinCodeScreen 
-          mode="setup"
-          onSuccess={async (pin) => {
-            setUserData(prev => ({ ...prev, pinCode: pin }));
-            await AsyncStorage.setItem('user_pin', pin);
-            if (authPhase === 'login') {
-              await AsyncStorage.setItem('is_registered', 'true');
-              await AsyncStorage.setItem('is_logged_in', 'true');
-              navigateWithLoading('main');
-            } else {
-              // Ro'yxatdan o'tish jarayonida hali to'liq yakunlanmagan deb hisoblaymiz!
-              navigateWithLoading('success');
-            }
-          }}
-        />
-      )}
-
-      {currentScreen === 'pin_entry' && (
-        <PinCodeScreen 
-          mode="entry"
-          savedPin={userData.pinCode || ''}
-          onSuccess={() => {
-            navigateWithLoading('main');
-          }}
-        />
-      )}
 
       {currentScreen === 'login' && (
         <LoginScreen 
@@ -354,44 +326,23 @@ function AppContent() {
           registeredPassword={userData.password}
           loginRole={selectedRole}
           onBack={() => navigateWithLoading('welcome')}
-          onLogin={async (dbUser) => {
-            const mappedUser = {
-              password: dbUser.password,
-              passportNumber: dbUser.passport_number,
-              birthDate: dbUser.birth_date,
-              firstName: dbUser.first_name,
-              lastName: dbUser.last_name,
-              faceImage: dbUser.face_image,
-              role: dbUser.role || 'user',
-              carNumber: dbUser.car_number || null,
-              carOwnerName: dbUser.car_owner_name || null,
-              carOwnerPhone: dbUser.car_owner_phone || null,
-              pinCode: null as string | null,
-            };
-            
-            const isFullyRegistered = !!(mappedUser.firstName && mappedUser.passportNumber);
-
-            setUserData(mappedUser);
-            await AsyncStorage.setItem('user_full_data', JSON.stringify(mappedUser));
-            await AsyncStorage.setItem('is_logged_in', 'true');
-            await AsyncStorage.setItem('is_registered', isFullyRegistered ? 'true' : 'false');
-            
-            if (isFullyRegistered) {
-              navigateWithLoading('main');
-            } else {
-              navigateWithLoading('role');
+          onLogin={async (userObj) => {
+            setUserData(userObj);
+            if (userObj.phoneNumber) {
+              setPhoneNumber(userObj.phoneNumber);
             }
+            await AsyncStorage.setItem('user_full_data', JSON.stringify(userObj));
+            await AsyncStorage.setItem('is_logged_in', 'true');
+            await AsyncStorage.setItem('is_registered', 'true');
+            
+            navigateWithLoading('main');
           }}
         />
       )}
 
-      {currentScreen === 'success' && (
-        <SuccessScreen onGotIt={() => navigateWithLoading('role')} />
-      )}
-
       {currentScreen === 'role' && (
         <RoleScreen 
-          onBack={() => navigateWithLoading('success')} 
+          onBack={() => navigateWithLoading('welcome')} 
           onRoleSelect={handleRoleSelect} 
         />
       )}
@@ -447,10 +398,10 @@ function AppContent() {
             setUserData(finalData);
             await AsyncStorage.setItem('user_full_data', JSON.stringify(finalData));
             
-            // Mark as registered, but force user to log in manually via LoginScreen
-            await AsyncStorage.setItem('is_registered', 'true');
-            await AsyncStorage.setItem('is_logged_in', 'false');
-            navigateWithLoading('login');
+            // Mark as completely unregistered until they properly login
+            await AsyncStorage.removeItem('is_logged_in');
+            await AsyncStorage.removeItem('is_registered');
+            navigateWithLoading('welcome');
           }}
         />
       )}

@@ -44,7 +44,9 @@ const UserSchema = new mongoose.Schema({
   car_number: { type: String, default: null },
   car_owner_name: { type: String, default: null },
   car_owner_phone: { type: String, default: null },
-  pin_code: { type: String, default: null }
+  pin_code: { type: String, default: null },
+  is_online: { type: Boolean, default: false },
+  last_seen: { type: Date, default: Date.now }
 }, { timestamps: true });
 
 UserSchema.index({ phone_number: 1, role: 1 }, { unique: true });
@@ -60,11 +62,33 @@ const CargoSchema = new mongoose.Schema({
   proposed_price: { type: String, required: true },
   status: { type: String, default: 'pending' }, // 'pending', 'transit', 'completed'
   client_phone: { type: String, required: true },
+  client_name: { type: String, default: null },
+  client_first_name: { type: String, default: null },
+  client_last_name: { type: String, default: null },
   driver_name: { type: String, default: null },
-  driver_phone: { type: String, default: null }
+  driver_phone: { type: String, default: null },
+  driver_first_name: { type: String, default: null },
+  driver_last_name: { type: String, default: null },
+  review_rating: { type: Number, default: null },
+  review_text: { type: String, default: null },
+  review_is_anonymous: { type: Boolean, default: false }
 }, { timestamps: true });
 
 const Cargo = mongoose.model('Cargo', CargoSchema);
+
+// Message Schema for dynamic, persistent chat syncing
+const MessageSchema = new mongoose.Schema({
+  chatId: { type: String, required: true }, // e.g. 'chat_12345' or 'support'
+  senderPhone: { type: String, required: true },
+  senderName: { type: String, required: true },
+  receiverPhone: { type: String, required: true },
+  receiverName: { type: String, required: true },
+  text: { type: String, default: '' },
+  media: { type: Array, default: [] }, // array of { uri: string, type: 'photo' | 'video' }
+  unread: { type: Boolean, default: true }
+}, { timestamps: true });
+
+const Message = mongoose.model('Message', MessageSchema);
 
 
 // ==================== LOCAL FILESYSTEM SYNC UTILITIES ====================
@@ -173,7 +197,7 @@ app.post('/api/login', async (req, res) => {
     const { phone_number, password, role } = req.body;
     const cleanPhone = normalizePhone(phone_number);
 
-    const query = { phone_number: cleanPhone, password };
+    const query = { phone_number: { $in: [cleanPhone, '+' + cleanPhone] }, password };
     if (role) {
       query.role = role;
     }
@@ -192,7 +216,7 @@ app.post('/api/login', async (req, res) => {
 app.get('/api/users/:phone', async (req, res) => {
   try {
     const cleanPhone = normalizePhone(req.params.phone);
-    const user = await User.findOne({ phone_number: cleanPhone });
+    const user = await User.findOne({ phone_number: { $in: [cleanPhone, '+' + cleanPhone] } });
     if (!user) {
       return res.status(404).json({ error: "Foydalanuvchi topilmadi" });
     }
@@ -207,7 +231,7 @@ app.get('/api/users/:phone', async (req, res) => {
 app.get('/api/users/by-phone/:phone', async (req, res) => {
   try {
     const cleanPhone = normalizePhone(req.params.phone);
-    const users = await User.find({ phone_number: cleanPhone });
+    const users = await User.find({ phone_number: { $in: [cleanPhone, '+' + cleanPhone] } });
     res.json(users);
   } catch (err) {
     console.error('Get users by phone error:', err);
@@ -224,10 +248,10 @@ app.put('/api/users/:phone', async (req, res) => {
     }
 
     // Get the previous user state first to see if role is changing
-    const oldUser = await User.findOne({ phone_number: cleanPhone });
+    const oldUser = await User.findOne({ phone_number: { $in: [cleanPhone, '+' + cleanPhone] } });
 
     const updatedUser = await User.findOneAndUpdate(
-      { phone_number: cleanPhone },
+      { phone_number: { $in: [cleanPhone, '+' + cleanPhone] } },
       { $set: req.body },
       { new: true }
     );
@@ -260,7 +284,7 @@ app.put('/api/users/:phone', async (req, res) => {
 app.delete('/api/users/:phone', async (req, res) => {
   try {
     const cleanPhone = normalizePhone(req.params.phone);
-    const deletedUser = await User.findOneAndDelete({ phone_number: cleanPhone });
+    const deletedUser = await User.findOneAndDelete({ phone_number: { $in: [cleanPhone, '+' + cleanPhone] } });
     if (!deletedUser) {
       return res.status(404).json({ error: "Foydalanuvchi topilmadi" });
     }
@@ -281,7 +305,20 @@ app.delete('/api/users/:phone', async (req, res) => {
 // Create Cargo Order
 app.post('/api/cargoes', async (req, res) => {
   try {
-    const cargo = new Cargo(req.body);
+    const cargoData = { ...req.body };
+    
+    // Automatically retrieve and save the client's up-to-date registered name from User profile
+    if (cargoData.client_phone) {
+      const cleanPhone = normalizePhone(cargoData.client_phone);
+      const clientUser = await User.findOne({ phone_number: { $in: [cleanPhone, '+' + cleanPhone] }, role: 'user' }).lean();
+      if (clientUser) {
+        cargoData.client_name = `${clientUser.first_name || ''} ${clientUser.last_name || ''}`.trim() || cargoData.client_name;
+        cargoData.client_first_name = clientUser.first_name || cargoData.client_first_name;
+        cargoData.client_last_name = clientUser.last_name || cargoData.client_last_name;
+      }
+    }
+
+    const cargo = new Cargo(cargoData);
     await cargo.save();
     res.status(201).json(cargo);
   } catch (err) {
@@ -300,7 +337,54 @@ app.get('/api/cargoes', async (req, res) => {
     if (driver_phone) filter.driver_phone = driver_phone;
 
     const cargoes = await Cargo.find(filter).sort({ createdAt: -1 });
-    res.json(cargoes);
+
+    // Dynamically look up the client's and driver's actual up-to-date names from User profiles
+    const populatedCargoes = await Promise.all(cargoes.map(async (cargo) => {
+      try {
+        const cargoObj = typeof cargo.toObject === 'function' ? cargo.toObject() : cargo;
+        
+        // Look up client profile
+        if (cargoObj.client_phone) {
+          const cleanPhone = normalizePhone(cargoObj.client_phone);
+          const clientUser = await User.findOne({ phone_number: { $in: [cleanPhone, '+' + cleanPhone] }, role: 'user' }).lean();
+          if (clientUser) {
+            cargoObj.client_name = `${clientUser.first_name || ''} ${clientUser.last_name || ''}`.trim() || cargoObj.client_name;
+            cargoObj.client_first_name = clientUser.first_name || '';
+            cargoObj.client_last_name = clientUser.last_name || '';
+          } else {
+            cargoObj.client_first_name = cargoObj.client_name || 'Mijoz';
+            cargoObj.client_last_name = '';
+          }
+        } else {
+          cargoObj.client_first_name = cargoObj.client_name || 'Mijoz';
+          cargoObj.client_last_name = '';
+        }
+
+        // Look up driver profile
+        if (cargoObj.driver_phone) {
+          const cleanPhone = normalizePhone(cargoObj.driver_phone);
+          const driverUser = await User.findOne({ phone_number: { $in: [cleanPhone, '+' + cleanPhone] }, role: 'driver' }).lean();
+          if (driverUser) {
+            cargoObj.driver_name = `${driverUser.first_name || ''} ${driverUser.last_name || ''}`.trim() || cargoObj.driver_name;
+            cargoObj.driver_first_name = driverUser.first_name || '';
+            cargoObj.driver_last_name = driverUser.last_name || '';
+          } else {
+            cargoObj.driver_first_name = cargoObj.driver_name || 'Haydovchi';
+            cargoObj.driver_last_name = '';
+          }
+        } else {
+          cargoObj.driver_first_name = cargoObj.driver_name || 'Haydovchi';
+          cargoObj.driver_last_name = '';
+        }
+
+        return cargoObj;
+      } catch (mapErr) {
+        console.error('Error populating single cargo:', mapErr);
+        return typeof cargo.toObject === 'function' ? cargo.toObject() : cargo;
+      }
+    }));
+
+    res.json(populatedCargoes);
   } catch (err) {
     console.error('Get cargoes error:', err);
     res.status(500).json({ error: "Yuklarni yuklashda xatolik yuz berdi" });
@@ -310,9 +394,22 @@ app.get('/api/cargoes', async (req, res) => {
 // Update Cargo (e.g. status transition, accept cargo, complete trip)
 app.put('/api/cargoes/:id', async (req, res) => {
   try {
+    const updateData = { ...req.body };
+
+    // Automatically fill up-to-date driver name from User profile
+    if (updateData.driver_phone) {
+      const cleanPhone = normalizePhone(updateData.driver_phone);
+      const driverUser = await User.findOne({ phone_number: { $in: [cleanPhone, '+' + cleanPhone] }, role: 'driver' }).lean();
+      if (driverUser) {
+        updateData.driver_name = `${driverUser.first_name || ''} ${driverUser.last_name || ''}`.trim() || updateData.driver_name;
+        updateData.driver_first_name = driverUser.first_name || updateData.driver_first_name;
+        updateData.driver_last_name = driverUser.last_name || updateData.driver_last_name;
+      }
+    }
+
     const updatedCargo = await Cargo.findByIdAndUpdate(
       req.params.id,
-      { $set: req.body },
+      { $set: updateData },
       { new: true }
     );
     if (!updatedCargo) {
@@ -322,6 +419,100 @@ app.put('/api/cargoes/:id', async (req, res) => {
   } catch (err) {
     console.error('Update cargo error:', err);
     res.status(500).json({ error: "Buyurtmani yangilashda xatolik yuz berdi" });
+  }
+});
+
+
+// ==================== USER REAL-TIME STATUS & PRESENCE TRACKING ====================
+
+// Update user presence status (Online/Offline status)
+app.post('/api/users/status', async (req, res) => {
+  try {
+    const { phone_number, is_online } = req.body;
+    if (!phone_number) {
+      return res.status(400).json({ error: "Telefon raqam taqdim etilmadi" });
+    }
+    const cleanPhone = normalizePhone(phone_number);
+    const updatedUser = await User.findOneAndUpdate(
+      { phone_number: { $in: [cleanPhone, '+' + cleanPhone] } },
+      { $set: { is_online: !!is_online, last_seen: new Date() } },
+      { new: true }
+    );
+    if (!updatedUser) {
+      return res.status(404).json({ error: "Foydalanuvchi topilmadi" });
+    }
+    res.json({ success: true, is_online: updatedUser.is_online, last_seen: updatedUser.last_seen });
+  } catch (err) {
+    console.error('Update user status error:', err);
+    res.status(500).json({ error: "Statusni yangilashda xatolik" });
+  }
+});
+
+
+// ==================== CHAT & REAL-TIME MESSAGING ENDPOINTS ====================
+
+// Send a chat message
+app.post('/api/messages', async (req, res) => {
+  try {
+    const { chatId, senderPhone, senderName, receiverPhone, receiverName, text, media } = req.body;
+    if (!chatId || !senderPhone || !receiverPhone) {
+      return res.status(400).json({ error: "Suhbat xonasi va telefon raqamlari talab etiladi" });
+    }
+
+    const message = new Message({
+      chatId,
+      senderPhone: normalizePhone(senderPhone),
+      senderName,
+      receiverPhone: normalizePhone(receiverPhone),
+      receiverName,
+      text: text || '',
+      media: media || [],
+      unread: true
+    });
+
+    await message.save();
+    res.status(201).json(message);
+  } catch (err) {
+    console.error('Send message error:', err);
+    res.status(500).json({ error: "Xabarni yuborishda xatolik" });
+  }
+});
+
+// Get all chat messages for a specific user phone number (sender or receiver)
+app.get('/api/messages/:phone', async (req, res) => {
+  try {
+    const cleanPhone = normalizePhone(req.params.phone);
+    const possiblePhones = [cleanPhone, '+' + cleanPhone];
+    const messages = await Message.find({
+      $or: [
+        { senderPhone: { $in: possiblePhones } },
+        { receiverPhone: { $in: possiblePhones } }
+      ]
+    }).sort({ createdAt: 1 }); // Sort chronologically ascending
+    res.json(messages);
+  } catch (err) {
+    console.error('Get messages error:', err);
+    res.status(500).json({ error: "Xabarlarni yuklashda xatolik" });
+  }
+});
+
+// Mark all messages in a chat room as read
+app.put('/api/messages/read', async (req, res) => {
+  try {
+    const { chatId, receiverPhone } = req.body;
+    if (!chatId || !receiverPhone) {
+      return res.status(400).json({ error: "Suhbat xonasi va qabul qiluvchi telefon raqami talab etiladi" });
+    }
+
+    const cleanPhone = normalizePhone(receiverPhone);
+    await Message.updateMany(
+      { chatId, receiverPhone: { $in: [cleanPhone, '+' + cleanPhone] }, unread: true },
+      { $set: { unread: false } }
+    );
+    res.json({ success: true });
+  } catch (err) {
+    console.error('Mark messages read error:', err);
+    res.status(500).json({ error: "Xabarlarni o'qildi qilishda xatolik" });
   }
 });
 

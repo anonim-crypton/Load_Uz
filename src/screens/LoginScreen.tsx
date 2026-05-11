@@ -92,15 +92,7 @@ export const LoginScreen = ({
     setIsSubmitting(true);
     setLoginError('');
 
-    // Strict validation: Must match the verified OTP phone number!
-    const cleanPropPhone = phoneNumber.replace(/\D/g, '');
     const cleanTypedPhone = typedPhone.replace(/\D/g, '');
-
-    if (cleanTypedPhone !== cleanPropPhone) {
-      setLoginError("Kiritilgan telefon raqami tasdiqlangan raqamga mos kelmaydi!");
-      setIsSubmitting(false);
-      return;
-    }
 
     try {
       // First try authenticating with the backend
@@ -112,11 +104,10 @@ export const LoginScreen = ({
           password: password, 
           role: loginRole 
         })
-      }, 3000);
+      }, 30000);
 
       const data = res.ok ? await res.json() : null;
       if (res.ok && data) {
-        // Exists on server -> proceed
         const mappedUser = {
           phoneNumber: data.phone_number,
           firstName: data.first_name,
@@ -128,52 +119,15 @@ export const LoginScreen = ({
           carNumber: data.car_number,
           carOwnerName: data.car_owner_name,
           carOwnerPhone: data.car_owner_phone,
-          pinCode: data.pin_code
+          pinCode: null
         };
         onLogin(mappedUser);
       } else {
-        // Failsafe: if registering brand new and memory password matches
-        if (registeredPassword && password === registeredPassword) {
-          const mockUser = {
-            phoneNumber: phoneNumber,
-            password: password,
-            firstName: '',
-            lastName: '',
-            birthDate: '',
-            passportNumber: '',
-            faceImage: null,
-            role: 'user',
-            carNumber: null,
-            carOwnerName: null,
-            carOwnerPhone: null,
-            pinCode: null
-          };
-          onLogin(mockUser);
-        } else {
-          setLoginError("Telefon raqami yoki parol noto'g'ri. Iltimos, qaytadan urinib ko'ring.");
-        }
+        setLoginError("Telefon raqami yoki parol noto'g'ri.");
       }
     } catch (err) {
-      // Failsafe if server is unreachable but they are in registration flow with matching password
-      if (registeredPassword && password === registeredPassword) {
-        const mockUser = {
-          phoneNumber: phoneNumber,
-          password: password,
-          firstName: '',
-          lastName: '',
-          birthDate: '',
-          passportNumber: '',
-          faceImage: null,
-          role: 'user',
-          carNumber: null,
-          carOwnerName: null,
-          carOwnerPhone: null,
-          pinCode: null
-        };
-        onLogin(mockUser);
-      } else {
-        setLoginError("Telefon raqami yoki parol noto'g'ri. Iltimos, qaytadan urinib ko'ring.");
-      }
+      console.error(err);
+      setLoginError("Tarmoq xatoligi yuz berdi.");
     } finally {
       setIsSubmitting(false);
     }
