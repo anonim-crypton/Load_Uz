@@ -40,22 +40,45 @@ def sync_mongodb_data():
                 is_driver = (role == 'driver')
 
                 # Handle username and check if user already exists
+                defaults = {
+                    'username': phone,
+                    'first_name': mu.get('first_name', ''),
+                    'last_name': mu.get('last_name', ''),
+                    'short_id': mu.get('short_id', ''),
+                    'passport_number': mu.get('passport_number', ''),
+                    'birth_date': mu.get('birth_date', ''),
+                    'is_staff': is_driver,
+                    'is_active': True,
+                    'is_deleted': False
+                }
+                
+                if mu.get('createdAt'):
+                    # Parse ISO string to datetime and make it aware if naive
+                    try:
+                        from django.utils.dateparse import parse_datetime
+                        from django.utils.timezone import make_aware, is_naive
+                        dt = parse_datetime(mu.get('createdAt'))
+                        if dt and is_naive(dt):
+                            dt = make_aware(dt)
+                        if dt:
+                            defaults['date_joined'] = dt
+                    except Exception:
+                        pass
+
                 user, created = django_user_model.objects.get_or_create(
                     phone_number=phone,
-                    defaults={
-                        'username': phone,
-                        'first_name': mu.get('first_name', ''),
-                        'last_name': mu.get('last_name', ''),
-                        'is_staff': is_driver,
-                        'is_active': True,
-                        'is_deleted': False
-                    }
+                    defaults=defaults
                 )
                 if not created:
                     user.first_name = mu.get('first_name', '')
                     user.last_name = mu.get('last_name', '')
+                    user.short_id = mu.get('short_id', '')
+                    user.passport_number = mu.get('passport_number', '')
+                    user.birth_date = mu.get('birth_date', '')
                     user.is_staff = is_driver
                     user.is_deleted = False
+                    if 'date_joined' in defaults:
+                        user.date_joined = defaults['date_joined']
                     user.save()
 
             # Mark SQLite users not in MongoDB as deleted (except superusers)
@@ -136,11 +159,55 @@ def sync_mongodb_data():
 @admin.register(User)
 class UserAdmin(admin.ModelAdmin):
     list_display = ('get_full_name', 'phone_number', 'is_active', 'registration_locked', 'get_device_info', 'view_myid')
-    
+    change_list_template = "admin/users/user/change_list.html"
+    search_fields = ('first_name', 'last_name', 'phone_number', 'short_id', 'passport_number', 'birth_date')
+    actions = ['block_selected_users', 'unblock_selected_users', 'send_sms_campaign']
+
     def get_queryset(self, request):
-        return super().get_queryset(request).filter(is_deleted=False)
-    list_filter = ('is_active', 'registration_locked', 'is_staff', 'date_joined')
-    search_fields = ('first_name', 'last_name', 'phone_number')
+        qs = super().get_queryset(request).filter(is_deleted=False)
+        day = request.GET.get('day')
+        if day and day != 'All':
+            try:
+                import pytz
+                tz = pytz.timezone('Asia/Tashkent')
+                allowed_ids = []
+                for u in qs:
+                    if u.date_joined:
+                        if str(u.date_joined.astimezone(tz).weekday()) == str(day):
+                            allowed_ids.append(u.id)
+                qs = qs.filter(id__in=allowed_ids)
+            except Exception:
+                pass
+        return qs
+
+    def changelist_view(self, request, extra_context=None):
+        extra_context = extra_context or {}
+        try:
+            import pytz
+            tz = pytz.timezone('Asia/Tashkent')
+            
+            # Base query: standard users
+            qs = self.get_queryset(request).model.objects.filter(is_deleted=False, is_staff=False, is_superuser=False)
+            
+            day_counts = {
+                'All': qs.count(),
+                '0': 0, '1': 0, '2': 0, '3': 0, '4': 0, '5': 0, '6': 0
+            }
+            
+            for u in qs:
+                if u.date_joined:
+                    local_dt = u.date_joined.astimezone(tz)
+                    day_str = str(local_dt.weekday())
+                    if day_str in day_counts:
+                        day_counts[day_str] += 1
+                        
+            extra_context['day_counts'] = day_counts
+            extra_context['active_day'] = request.GET.get('day', 'All')
+        except Exception as e:
+            extra_context['day_counts'] = {'All': 0, '0': 0, '1': 0, '2': 0, '3': 0, '4': 0, '5': 0, '6': 0}
+            extra_context['active_day'] = 'All'
+            
+        return super().changelist_view(request, extra_context=extra_context)
     actions = ['block_selected_users', 'unblock_selected_users', 'send_sms_campaign']
 
     def get_full_name(self, obj):

@@ -39,8 +39,16 @@ function normalizePhone(phone) {
 
 // ==================== SCHEMAS & MODELS ====================
 
+// Counter Schema for Sequential IDs
+const CounterSchema = new mongoose.Schema({
+  _id: { type: String, required: true },
+  seq: { type: Number, default: 0 }
+});
+const Counter = mongoose.model('Counter', CounterSchema);
+
 // User Schema
 const UserSchema = new mongoose.Schema({
+  short_id: { type: String, default: null }, // e.g. "01", "02"
   phone_number: { type: String, required: true },
   password: { type: String, required: true },
   first_name: { type: String, default: '' },
@@ -56,6 +64,20 @@ const UserSchema = new mongoose.Schema({
   is_online: { type: Boolean, default: false },
   last_seen: { type: Date, default: Date.now }
 }, { timestamps: true });
+
+UserSchema.pre('save', function(next) {
+  var doc = this;
+  if (doc.isNew && doc.role === 'user') {
+    Counter.findByIdAndUpdate({_id: 'userid'}, {$inc: { seq: 1 }}, {new: true, upsert: true})
+      .then(counter => {
+        doc.short_id = counter.seq.toString().padStart(2, '0');
+        next();
+      })
+      .catch(err => next(err));
+  } else {
+    next();
+  }
+});
 
 UserSchema.index({ phone_number: 1, role: 1 }, { unique: true });
 

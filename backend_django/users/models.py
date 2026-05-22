@@ -7,7 +7,10 @@ class User(AbstractUser):
     Tezkor Yukchi Custom User Model
     """
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    short_id = models.CharField(max_length=10, null=True, blank=True, verbose_name="ID raqam")
     phone_number = models.CharField(max_length=15, unique=True)
+    passport_number = models.CharField(max_length=20, null=True, blank=True, verbose_name="Pasport raqami")
+    birth_date = models.CharField(max_length=20, null=True, blank=True, verbose_name="Tug'ilgan yili")
     registration_locked = models.BooleanField(default=False, help_text="Admin tomonidan ro'yxatdan o'tishni qulflash")
     myid_photo = models.ImageField(upload_to='myid_photos/', null=True, blank=True)
     is_deleted = models.BooleanField(default=False, verbose_name="O'chirilgan")
