@@ -107,8 +107,8 @@ export const LoginScreen = ({
         })
       }, 30000);
 
-      const data = res.ok ? await res.json() : null;
-      if (res.ok && data) {
+      if (res.ok) {
+        const data = await res.json();
         const mappedUser = {
           phoneNumber: data.phone_number,
           firstName: data.first_name,
@@ -124,6 +124,11 @@ export const LoginScreen = ({
         };
         onLogin(mappedUser);
         return;
+      } else {
+        const errorData = await res.json();
+        setLoginError(errorData.error || "Tizimga kirishda xatolik yuz berdi");
+        setIsSubmitting(false);
+        return; // Stop here, do not fallback to test mode if server explicitly rejected credentials
       }
     } catch (err) {
       console.warn('Backend login network error/timeout, attempting local fallback:', err);
