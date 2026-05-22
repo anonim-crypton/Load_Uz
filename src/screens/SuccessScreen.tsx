@@ -23,7 +23,7 @@ export const SuccessScreen = ({ onGotIt }: { onGotIt: () => void }) => {
         </Text>
         
         <Text style={styles.subtitle}>
-          TezkorYukchi ilovamizga xush {'\n'}kelibsiz
+          Load UZ ilovamizga xush {'\n'}kelibsiz
         </Text>
       </View>
 

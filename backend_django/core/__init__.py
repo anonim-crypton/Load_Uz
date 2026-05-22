@@ -1,0 +1,1 @@
+# Tezkor Yukchi Core Settings

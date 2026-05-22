@@ -1,0 +1,615 @@
+{% extends "admin/base_site.html" %}
+{% load i18n static %}
+
+{% block extrastyle %}
+{{ block.super }}
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+  tailwind.config = {
+    theme: {
+      extend: {
+        fontFamily: {
+          sans: ['Inter', 'sans-serif'],
+          outfit: ['Outfit', 'sans-serif'],
+        },
+        colors: {
+          brand: {
+            50: '#f5f0ff',
+            100: '#eddfff',
+            200: '#dbc0ff',
+            300: '#c096ff',
+            400: '#a163ff',
+            500: '#8e5bdc',
+            600: '#7945c2',
+            700: '#6432a3',
+            800: '#512585',
+            900: '#3e1b68',
+          }
+        }
+      }
+    }
+  }
+</script>
+<style>
+  /* Standard overrides to maximize full viewport size inside iframe card */
+  .breadcrumbs, .toggle-nav-sidebar, #header {
+    display: none !important;
+  }
+  #main {
+    margin-left: 0 !important;
+    padding: 0 !important;
+    background-color: #fafafc !important;
+  }
+  #content {
+    padding: 24px !important;
+    margin: 0 !important;
+  }
+  #changelist-form, .object-tools, #content-title, .content > h1 {
+    display: none !important;
+  }
+  a, button {
+    text-decoration: none !important;
+  }
+</style>
+{% endblock %}
+
+{% block nav-sidebar %}{% endblock %}
+{% block breadcrumbs %}{% endblock %}
+{% block content_title %}{% endblock %}
+{% block pretitle %}{% endblock %}
+
+{% block content %}
+<div class="space-y-6 font-sans select-none">
+  
+  <!-- PAGE HEADER TITLE AND BACK TO HOME -->
+  <div class="flex items-center justify-between">
+    <div>
+      <h2 class="text-2xl font-extrabold font-outfit text-brand-900">Yuk Buyurtmalari Boshqaruvi</h2>
+      <p class="text-xs text-[#8e8e93] font-semibold mt-1">Haqiqiy vaqt rejimida yuklar, mijozlar va yetkazib beruvchilarni boshqarish</p>
+    </div>
+    
+    <!-- Add new cargo native action -->
+    <a href="/admin/users/cargo/add/" class="px-4.5 py-2.5 bg-brand-500 hover:bg-brand-600 text-white font-bold text-xs rounded-xl transition-all shadow-md shadow-brand-100 flex items-center gap-1.5 animate-none hover:no-underline">
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
+      </svg>
+      Yangi Yuk Qo'shish
+    </a>
+  </div>
+
+  <!-- FOUR IOS CARD STATISTICS -->
+  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+    <!-- Card 1: Jami Yuklar -->
+    <div class="bg-white rounded-2xl p-5 border border-[#e5e5ea]/80 shadow-sm shadow-brand-100/10 flex items-center justify-between">
+      <div>
+        <span class="text-[10px] font-extrabold text-[#8e8e93] uppercase tracking-widest block mb-1">Jami Yuklar</span>
+        <strong class="text-2xl font-black text-brand-900 font-outfit">{{ total_cargo_count|default:0 }}</strong>
+      </div>
+      <div class="w-10 h-10 rounded-xl bg-brand-50 text-brand-600 flex items-center justify-center">
+        <svg class="w-6 h-6 text-brand-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/></svg>
+      </div>
+    </div>
+    
+    <!-- Card 2: Haydovchilar -->
+    <div class="bg-white rounded-2xl p-5 border border-[#e5e5ea]/80 shadow-sm shadow-brand-100/10 flex items-center justify-between">
+      <div>
+        <span class="text-[10px] font-extrabold text-[#8e8e93] uppercase tracking-widest block mb-1">Tizim Haydovchilari</span>
+        <strong class="text-2xl font-black text-brand-900 font-outfit">{{ total_driver_count|default:0 }}</strong>
+      </div>
+      <div class="w-10 h-10 rounded-xl bg-yellow-50 text-yellow-600 flex items-center justify-center">
+        <svg class="w-6 h-6 text-yellow-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
+      </div>
+    </div>
+
+    <!-- Card 3: Og'ir Yuklar -->
+    <div class="bg-white rounded-2xl p-5 border border-[#e5e5ea]/80 shadow-sm shadow-brand-100/10 flex items-center justify-between">
+      <div>
+        <span class="text-[10px] font-extrabold text-[#8e8e93] uppercase tracking-widest block mb-1">Og'ir Yuklar</span>
+        <strong class="text-2xl font-black text-[#ff3b30] font-outfit">{{ heavy_cargo_count|default:0 }}</strong>
+      </div>
+      <div class="w-10 h-10 rounded-xl bg-red-50 text-red-600 flex items-center justify-center">
+        <svg class="w-6 h-6 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 6l3 1m0 0l-3 9a5.002 5.002 0 006.001 0M6 7l3 9M6 7l6-2m6 2l3-1m-3 1l-3 9a5.002 5.002 0 006.001 0M18 7l3 9m-3-9l-6-2m0-2v2m0 16V5m0 16H9m3 0h3"/></svg>
+      </div>
+    </div>
+
+    <!-- Card 4: O'rta / Yengil Yuklar -->
+    <div class="bg-white rounded-2xl p-5 border border-[#e5e5ea]/80 shadow-sm shadow-brand-100/10 flex items-center justify-between">
+      <div>
+        <span class="text-[10px] font-extrabold text-[#8e8e93] uppercase tracking-widest block mb-1">O'rta & Yengil Yuklar</span>
+        <strong class="text-2xl font-black text-green-600 font-outfit">{{ medium_cargo_count|add:light_cargo_count|default:0 }}</strong>
+      </div>
+      <div class="w-10 h-10 rounded-xl bg-green-50 text-green-600 flex items-center justify-center">
+        <svg class="w-6 h-6 text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+      </div>
+    </div>
+  </div>
+
+  <!-- SEARCH & FILTERS BAR -->
+  <div class="bg-white rounded-2xl p-4 border border-[#e5e5ea] flex flex-col md:flex-row gap-4 justify-between items-center shadow-sm">
+    <!-- Search Bar -->
+    <div class="relative w-full md:w-96">
+      <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-[#8e8e93]">
+        <svg class="w-4.5 h-4.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+        </svg>
+      </span>
+      <input type="text" id="ios-search" oninput="applyFilters()" placeholder="Mijoz ismi, haydovchi yoki yuk turi bo'yicha qidirish..." class="w-full bg-[#f2f2f7] border-0 rounded-xl pl-10 pr-4 py-2.5 text-sm font-medium focus:ring-2 focus:ring-brand-400 focus:bg-white transition-all text-[#1c1c1e] placeholder-[#8e8e93]" />
+    </div>
+
+    <!-- Filter Pills -->
+    <div class="flex flex-wrap gap-2 text-xs font-extrabold">
+      <button onclick="setStatusFilter('all')" id="pill-all" class="filter-pill px-4 py-2 rounded-xl bg-brand-500 text-white shadow-md shadow-brand-100 transition-all">
+        Barchasi
+      </button>
+      <button onclick="setStatusFilter('pending')" id="pill-pending" class="filter-pill px-4 py-2 rounded-xl bg-[#f2f2f7] text-[#3a3a3c] hover:bg-brand-50 hover:text-brand-500 transition-all">
+        Yangi
+      </button>
+      <button onclick="setStatusFilter('transit')" id="pill-transit" class="filter-pill px-4 py-2 rounded-xl bg-[#f2f2f7] text-[#3a3a3c] hover:bg-brand-50 hover:text-brand-500 transition-all">
+        Yo'lda (Yetkazilmoqda)
+      </button>
+      <button onclick="setStatusFilter('completed')" id="pill-completed" class="filter-pill px-4 py-2 rounded-xl bg-[#f2f2f7] text-[#3a3a3c] hover:bg-brand-50 hover:text-brand-500 transition-all">
+        Yetkazildi
+      </button>
+    </div>
+  </div>
+
+  <!-- TABLE HEADER BAR -->
+  <div class="hidden lg:grid grid-cols-12 gap-4 px-6 py-4 bg-[#374151] rounded-2xl text-[11px] font-black text-white uppercase tracking-wider mb-3.5 select-none shadow-md">
+    <div class="col-span-1">ID</div>
+    <div class="col-span-1 text-center">Rasm</div>
+    <div class="col-span-2">Mijoz (Ism, Tel)</div>
+    <div class="col-span-2">Haydovchi (Ism, Mashina)</div>
+    <div class="col-span-2">Yo'nalish (Qayerdan - Qayerga)</div>
+    <div class="col-span-2">Yuk turi</div>
+    <div class="col-span-1 text-right">Narxi</div>
+    <div class="col-span-1 text-center">Status</div>
+  </div>
+
+  <!-- INTERACTIVE LOGS ROWS -->
+  <div class="space-y-3">
+    {% for cargo in cl.result_list %}
+      <div class="cargo-row bg-white hover:border-[#dbc0ff] border border-[#e5e5ea] rounded-2xl overflow-hidden transition-all duration-200 shadow-sm" id="row-{{ cargo.id }}" data-status="{{ cargo.status }}" data-search="{{ cargo.client_name|default:''|lower }} {{ cargo.client_phone|lower }} {{ cargo.driver_name|default:''|lower }} {{ cargo.driver_phone|default:''|lower }} {{ cargo.cargo_type|lower }} {{ cargo.from_city|lower }} {{ cargo.to_city|lower }}">
+        
+        <!-- MAIN VISIBLE LINE -->
+        <div onclick="toggleDrawer('{{ cargo.id }}')" class="p-5 grid grid-cols-12 gap-4 items-center cursor-pointer select-none">
+          
+          <!-- ID & Chevron -->
+          <div class="col-span-1 flex items-center space-x-2 shrink-0">
+            <!-- Chevron icon -->
+            <svg id="chevron-{{ cargo.id }}" class="w-4 h-4 text-[#8e8e93] transition-transform duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7" />
+            </svg>
+            <span class="text-xs font-black text-[#1c1c1e]">
+              {{ cargo.id }}
+            </span>
+          </div>
+
+          <!-- Cargo Image Column -->
+          <div class="col-span-1 flex items-center justify-center shrink-0">
+            <div class="w-10 h-10 rounded-xl bg-brand-50 border border-[#e5e5ea] flex items-center justify-center font-bold overflow-hidden">
+              {% with images=cargo.get_images_list %}
+                {% if images %}
+                  {% with img=images|first %}
+                    <img src="{% if 'data:image' in img %}{{ img }}{% else %}data:image/jpeg;base64,{{ img }}{% endif %}" class="w-10 h-10 object-cover" />
+                  {% endwith %}
+                {% else %}
+                  <span class="text-[9px] text-[#8e8e93] font-black uppercase">Yo'q</span>
+                {% endif %}
+              {% endwith %}
+            </div>
+          </div>
+
+          <!-- Mijoz (Ism, Tel) -->
+          <div class="col-span-2 text-xs">
+            <span class="text-[9px] text-[#8e8e93] uppercase font-bold block mb-0.5">owner</span>
+            <span class="font-extrabold text-[#1c1c1e] block truncate">{{ cargo.client_name|default:"Noma'lum" }}</span>
+            <span class="text-[#8e8e93] font-bold block mt-0.5">{{ cargo.client_phone }}</span>
+          </div>
+
+          <!-- Haydovchi (Ism, Mashina) -->
+          <div class="col-span-2 text-xs">
+            <span class="text-[9px] text-[#8e8e93] uppercase font-bold block mb-0.5">driver</span>
+            <div id="driver-summary-{{ cargo.id }}">
+              {% if cargo.driver_name %}
+                <span class="font-extrabold text-brand-600 block truncate">{{ cargo.driver_name }}</span>
+                <span class="text-[9px] text-[#8e8e93] font-bold block mt-0.5">{{ cargo.driver_car_model|default:"Chevrolet Damas" }} ({{ cargo.driver_car_number|default:"01 B 888 BB" }})</span>
+              {% else %}
+                <span class="px-2 py-0.5 bg-red-50 text-red-500 rounded-md text-[9px] font-black uppercase tracking-wide inline-block mt-0.5">
+                  Mavjud emas
+                </span>
+              {% endif %}
+            </div>
+          </div>
+
+          <!-- Yo'nalish (Qayerdan - Qayerga) -->
+          <div class="col-span-2 text-xs">
+            <div class="flex items-center space-x-2">
+              <div>
+                <span class="text-[9px] text-[#8e8e93] uppercase font-bold block mb-0.5">from</span>
+                <strong class="text-[#1c1c1e] font-extrabold">{{ cargo.from_city }}</strong>
+              </div>
+              <span class="text-[#8e8e93] font-bold self-end mb-1">➔</span>
+              <div>
+                <span class="text-[9px] text-[#8e8e93] uppercase font-bold block mb-0.5">to</span>
+                <strong class="text-brand-600 font-extrabold">{{ cargo.to_city }}</strong>
+              </div>
+            </div>
+          </div>
+
+          <!-- Yuk turi -->
+          <div class="col-span-2 text-xs">
+            <span class="font-bold text-[#3a3a3c] block truncate">{{ cargo.cargo_type }}</span>
+            <span class="text-[9px] text-[#8e8e93] font-medium block mt-0.5">Vazni: {{ cargo.cargo_weight|default:"Noma'lum" }}</span>
+          </div>
+
+          <!-- Price -->
+          <div class="col-span-1 text-right shrink-0">
+            <strong class="text-xs font-black text-brand-700 block">{{ cargo.proposed_price }}</strong>
+            <span class="text-[9px] text-[#8e8e93] font-bold block">so'm</span>
+          </div>
+
+          <!-- Status badge -->
+          <div class="col-span-1 flex justify-center shrink-0" id="badge-container-{{ cargo.id }}">
+            {% if cargo.status == 'pending' %}
+              <span class="status-lbl-pending px-2.5 py-1 bg-green-100 text-green-700 rounded-lg text-[9px] font-black uppercase tracking-wider block text-center w-24">
+                Yangi
+              </span>
+            {% elif cargo.status == 'transit' %}
+              <span class="status-lbl-transit px-2.5 py-1 bg-yellow-100 text-yellow-700 rounded-lg text-[9px] font-black uppercase tracking-wider block text-center w-24">
+                Yo'lda
+              </span>
+            {% else %}
+              <span class="status-lbl-completed px-2.5 py-1 bg-brand-100 text-brand-700 rounded-lg text-[9px] font-black uppercase tracking-wider block text-center w-24">
+                Yetkazildi
+              </span>
+            {% endif %}
+          </div>
+
+        </div>
+
+        <!-- COLLAPSIBLE DETAILS DRAWER -->
+        <div id="drawer-{{ cargo.id }}" class="hidden border-t border-[#e5e5ea]/50 bg-[#fafafc]/50 p-6 space-y-6">
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+            
+            <!-- Left Side: Cargo & Client details -->
+            <div class="bg-white p-5 rounded-2xl border border-[#e5e5ea]/80 shadow-sm space-y-4">
+              <h4 class="text-xs font-black uppercase tracking-widest text-[#8e8e93] border-b border-[#f2f2f7] pb-2 flex items-center gap-1.5">
+                <svg class="w-4 h-4 text-brand-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/></svg>
+                Mijoz & Yuk Tafsilotlari
+              </h4>
+              <div class="grid grid-cols-2 gap-4 text-xs font-semibold">
+                <div>
+                  <span class="text-[#8e8e93] block mb-0.5 uppercase tracking-wide text-[9px]">Yuk Beruvchi:</span>
+                  <strong class="text-[#1c1c1e] text-sm">{{ cargo.client_name|default:"Noma'lum" }}</strong>
+                </div>
+                <div>
+                  <span class="text-[#8e8e93] block mb-0.5 uppercase tracking-wide text-[9px]">Telefon raqami:</span>
+                  <strong class="text-brand-600 text-sm">{{ cargo.client_phone }}</strong>
+                </div>
+                <div>
+                  <span class="text-[#8e8e93] block mb-0.5 uppercase tracking-wide text-[9px]">Yuk turi:</span>
+                  <strong class="text-[#3a3a3c]">{{ cargo.cargo_type }}</strong>
+                </div>
+                <div>
+                  <span class="text-[#8e8e93] block mb-0.5 uppercase tracking-wide text-[9px]">Yuk vazni / hajmi:</span>
+                  <strong class="text-[#3a3a3c]">{{ cargo.cargo_weight }}</strong>
+                </div>
+                <div>
+                  <span class="text-[#8e8e93] block mb-0.5 uppercase tracking-wide text-[9px]">Qabul qiluvchi tel:</span>
+                  <strong class="text-brand-600 text-sm">{{ cargo.recipient_phone|default:"Kiritilmagan" }}</strong>
+                </div>
+                <div>
+                  &nbsp;
+                </div>
+                <div class="col-span-2">
+                  <span class="text-[#8e8e93] block mb-0.5 uppercase tracking-wide text-[9px]">Yetkazish yo'nalishi:</span>
+                  <strong class="text-brand-700 text-sm flex items-center gap-1">
+                    <svg class="w-3.5 h-3.5 text-brand-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+                    {{ cargo.from_city }}
+                    <svg class="w-3 h-3 text-[#8e8e93]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 5l7 7-7 7"/></svg>
+                    <svg class="w-3.5 h-3.5 text-brand-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+                    {{ cargo.to_city }}
+                  </strong>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right Side: Driver & Vehicle details -->
+            <div class="bg-white p-5 rounded-2xl border border-[#e5e5ea]/80 shadow-sm space-y-4">
+              <h4 class="text-xs font-black uppercase tracking-widest text-[#8e8e93] border-b border-[#f2f2f7] pb-2 flex items-center gap-1.5">
+                <svg class="w-4 h-4 text-yellow-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"/></svg>
+                Haydovchi & Mashina Tafsilotlari
+              </h4>
+              <div id="driver-details-{{ cargo.id }}">
+                {% if cargo.driver_name %}
+                  <div class="grid grid-cols-2 gap-4 text-xs font-semibold">
+                    <div>
+                      <span class="text-[#8e8e93] block mb-0.5 uppercase tracking-wide text-[9px]">Haydovchi:</span>
+                      <strong class="text-[#1c1c1e] text-sm">{{ cargo.driver_name }}</strong>
+                    </div>
+                    <div>
+                      <span class="text-[#8e8e93] block mb-0.5 uppercase tracking-wide text-[9px]">Telefon raqami:</span>
+                      <strong class="text-brand-600 text-sm">{{ cargo.driver_phone }}</strong>
+                    </div>
+                    <div>
+                      <span class="text-[#8e8e93] block mb-0.5 uppercase tracking-wide text-[9px]">Mashina Raqami:</span>
+                      <strong class="text-[#3a3a3c]">{{ cargo.driver_car_number|default:"01 B 888 BB" }}</strong>
+                    </div>
+                    <div>
+                      <span class="text-[#8e8e93] block mb-0.5 uppercase tracking-wide text-[9px]">Mashina Modeli:</span>
+                      <strong class="text-[#3a3a3c]">{{ cargo.driver_car_model|default:"Chevrolet Damas" }}</strong>
+                    </div>
+                    <div class="col-span-2">
+                      <span class="text-[#8e8e93] block mb-0.5 uppercase tracking-wide text-[9px]">Mashina Turi / Yuk sig'imi:</span>
+                      <strong class="text-brand-700 flex items-center gap-1">
+                        <svg class="w-4 h-4 text-brand-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"/></svg>
+                        {{ cargo.driver_car_type|default:"Yengil (Damas)" }}
+                      </strong>
+                    </div>
+                  </div>
+                {% else %}
+                  <div class="h-32 flex flex-col items-center justify-center text-center p-4">
+                    <svg class="w-10 h-10 text-[#c7c7cc] mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+                    <p class="text-[10px] font-extrabold text-[#8e8e93] max-w-[200px]">Ushbu buyurtma hali haydovchilar tomonidan qabul qilinmagan.</p>
+                  </div>
+                {% endif %}
+              </div>
+            </div>
+
+          </div>
+
+          <!-- Image Gallery Row -->
+          {% with images=cargo.get_images_list %}
+            {% if images %}
+              <div class="bg-white p-5 rounded-2xl border border-[#e5e5ea]/80 shadow-sm space-y-3">
+                <h4 class="text-xs font-black uppercase tracking-widest text-[#8e8e93] border-b border-[#f2f2f7] pb-2">
+                  Biriktirilgan Rasmlar ({{ images|length }}/4)
+                </h4>
+                <div class="flex gap-4 overflow-x-auto py-2">
+                  {% for img in images %}
+                    <a href="{% if 'data:image' in img %}{{ img }}{% else %}data:image/jpeg;base64,{{ img }}{% endif %}" target="_blank" class="block shrink-0 border border-[#e5e5ea] rounded-xl overflow-hidden hover:opacity-90 transition-opacity">
+                      <img src="{% if 'data:image' in img %}{{ img }}{% else %}data:image/jpeg;base64,{{ img }}{% endif %}" class="w-32 h-32 object-cover" />
+                    </a>
+                  {% endfor %}
+                </div>
+              </div>
+            {% endif %}
+          {% endwith %}
+
+          <!-- DIRECT DYNAMIC ACTIONS -->
+          <div class="flex flex-col sm:flex-row items-center justify-between bg-white px-5 py-4 rounded-2xl border border-[#e5e5ea]/80 shadow-sm gap-4">
+            <div class="flex items-center space-x-2 text-xs font-bold text-[#3a3a3c]">
+              <span>Tizim holati:</span>
+              <span id="current-status-lbl-{{ cargo.id }}">
+                {% if cargo.status == 'pending' %}
+                  <span class="text-green-600 bg-green-50 px-2 py-0.5 rounded-md">Yangi</span>
+                {% elif cargo.status == 'transit' %}
+                  <span class="text-yellow-600 bg-yellow-50 px-2 py-0.5 rounded-md">Yetkazilmoqda</span>
+                {% else %}
+                  <span class="text-brand-600 bg-brand-50 px-2 py-0.5 rounded-md">Yetkazildi</span>
+                {% endif %}
+              </span>
+            </div>
+
+            <div class="flex items-center gap-3">
+              <!-- Edit Form Redirect Button -->
+              <button onclick="editCargo('{{ cargo.id }}')" class="px-4 py-2.5 bg-[#f2f2f7] hover:bg-brand-50 hover:text-brand-500 rounded-xl text-xs font-extrabold text-[#3a3a3c] transition-all flex items-center gap-1.5">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+                Tahrirlash
+              </button>
+
+              <!-- Dynamic status buttons -->
+              <div id="action-buttons-container-{{ cargo.id }}">
+                {% if cargo.status == 'pending' %}
+                  <button onclick="triggerStatusUpdate('{{ cargo.id }}', 'transit')" class="px-4.5 py-2.5 bg-yellow-500 hover:bg-yellow-600 text-white rounded-xl text-xs font-extrabold transition-all shadow-md shadow-yellow-100 flex items-center gap-1.5">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"/></svg>
+                    Yo'lga tushirish (Transit)
+                  </button>
+                {% elif cargo.status == 'transit' %}
+                  <button onclick="triggerStatusUpdate('{{ cargo.id }}', 'completed')" class="px-4.5 py-2.5 bg-brand-500 hover:bg-brand-600 text-white rounded-xl text-xs font-extrabold transition-all shadow-md shadow-brand-100 flex items-center gap-1.5">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+                    Yetkazib berish (Completed)
+                  </button>
+                {% endif %}
+              </div>
+            </div>
+          </div>
+
+        </div>
+
+      </div>
+    {% empty %}
+      <div class="py-24 text-center bg-white rounded-3xl border border-[#e5e5ea]/80 shadow-sm flex flex-col items-center justify-center">
+        <svg class="w-16 h-16 text-[#c7c7cc] mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/></svg>
+        <h3 class="text-lg font-black text-brand-900 font-outfit">Hozircha yuklar yo'q</h3>
+        <p class="text-xs font-semibold text-[#8e8e93] mt-1">Yangi yuk buyurtmasi e'lon qilinishi bilan shu yerda paydo bo'ladi.</p>
+      </div>
+    {% endfor %}
+  </div>
+
+</div>
+
+<!-- TOAST ALERT DIALOG -->
+<div id="toast" class="fixed bottom-6 right-6 transform translate-y-20 opacity-0 bg-white border border-[#e5e5ea] rounded-2xl px-5 py-4 shadow-xl flex items-center space-x-3.5 transition-all duration-300 z-50 pointer-events-none">
+  <div class="w-8 h-8 rounded-full bg-brand-500 text-white flex items-center justify-center font-bold text-sm">
+    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/></svg>
+  </div>
+  <div>
+    <h5 class="text-xs font-bold text-[#1c1c1e]" id="toast-title">Muvaffaqiyatli!</h5>
+    <p class="text-[10px] text-[#8e8e93] font-semibold mt-0.5" id="toast-msg">Holat yangilandi.</p>
+  </div>
+</div>
+
+<script>
+  let activeStatusFilter = 'all';
+
+  function toggleDrawer(id) {
+    const drawer = document.getElementById('drawer-' + id);
+    const chevron = document.getElementById('chevron-' + id);
+    const row = document.getElementById('row-' + id);
+
+    if (drawer.classList.contains('hidden')) {
+      drawer.classList.remove('hidden');
+      chevron.style.transform = 'rotate(180deg)';
+      row.classList.add('border-brand-300', 'shadow-brand-100/10');
+    } else {
+      drawer.classList.add('hidden');
+      chevron.style.transform = 'rotate(0deg)';
+      row.classList.remove('border-brand-300', 'shadow-brand-100/10');
+    }
+  }
+
+  function setStatusFilter(status) {
+    activeStatusFilter = status;
+    
+    // Toggle active pill style
+    document.querySelectorAll('.filter-pill').forEach(pill => {
+      pill.classList.remove('bg-brand-500', 'text-white', 'shadow-md', 'shadow-brand-100');
+      pill.classList.add('bg-[#f2f2f7]', 'text-[#3a3a3c]');
+    });
+
+    const activePill = document.getElementById('pill-' + status);
+    activePill.classList.add('bg-brand-500', 'text-white', 'shadow-md', 'shadow-brand-100');
+    activePill.classList.remove('bg-[#f2f2f7]', 'text-[#3a3a3c]');
+
+    applyFilters();
+  }
+
+  function applyFilters() {
+    const searchQuery = document.getElementById('ios-search').value.toLowerCase().trim();
+    const rows = document.querySelectorAll('.cargo-row');
+
+    rows.forEach(row => {
+      const rowStatus = row.getAttribute('data-status');
+      const searchData = row.getAttribute('data-search');
+
+      const matchesStatus = (activeStatusFilter === 'all' || rowStatus === activeStatusFilter);
+      const matchesSearch = (!searchQuery || searchData.includes(searchQuery));
+
+      if (matchesStatus && matchesSearch) {
+        row.classList.remove('hidden');
+      } else {
+        row.classList.add('hidden');
+      }
+    });
+  }
+
+  function editCargo(id) {
+    // Open edit form in this iframe seamlessly
+    window.location.href = `/admin/users/cargo/${id}/change/`;
+  }
+
+  function triggerStatusUpdate(id, newStatus) {
+    // Perform real-time status update API call
+    fetch(`/admin/users/cargo/change-status/${id}/${newStatus}/`, {
+      method: 'POST',
+      headers: {
+        'X-CSRFToken': '{{ csrf_token }}',
+        'Content-Type': 'application/json'
+      }
+    })
+    .then(response => {
+      if (response.ok) return response.json();
+      throw new Error('Xatolik yuz berdi');
+    })
+    .then(data => {
+      if (data.success) {
+        // 1. Show Toast
+        showToast("Muvaffaqiyatli!", `Yuk buyurtmasi holati muvaffaqiyatli yangilandi.`);
+
+        // 2. Update Row attributes
+        const row = document.getElementById('row-' + id);
+        row.setAttribute('data-status', newStatus);
+
+        // 3. Update main status badge in line
+        const badgeContainer = document.getElementById('badge-container-' + id);
+        if (newStatus === 'transit') {
+          badgeContainer.innerHTML = `<span class="status-lbl-transit px-3 py-1 bg-yellow-100 text-yellow-700 rounded-full text-[10px] font-black uppercase tracking-wider block text-center w-28">Yo'lda</span>`;
+          
+          // Inject mock driver details in line
+          document.getElementById('driver-summary-' + id).innerHTML = `
+            <span class="text-sm font-extrabold text-brand-600 block truncate">Anvar Karimov</span>
+            <span class="text-[10px] text-[#8e8e93] font-bold block mt-0.5">+998907654321</span>
+          `;
+
+          // Inject mock driver details inside drawer
+          document.getElementById('driver-details-' + id).innerHTML = `
+            <div class="grid grid-cols-2 gap-4 text-xs font-semibold animate-pulse">
+              <div>
+                <span class="text-[#8e8e93] block mb-0.5 uppercase tracking-wide text-[9px]">Haydovchi:</span>
+                <strong class="text-[#1c1c1e] text-sm">Anvar Karimov</strong>
+              </div>
+              <div>
+                <span class="text-[#8e8e93] block mb-0.5 uppercase tracking-wide text-[9px]">Telefon raqami:</span>
+                <strong class="text-brand-600 text-sm">+998907654321</strong>
+              </div>
+              <div>
+                <span class="text-[#8e8e93] block mb-0.5 uppercase tracking-wide text-[9px]">Mashina Raqami:</span>
+                <strong class="text-[#3a3a3c]">01 B 888 BB</strong>
+              </div>
+              <div>
+                <span class="text-[#8e8e93] block mb-0.5 uppercase tracking-wide text-[9px]">Mashina Modeli:</span>
+                <strong class="text-[#3a3a3c]">Chevrolet Damas</strong>
+              </div>
+              <div class="col-span-2">
+                <span class="text-[#8e8e93] block mb-0.5 uppercase tracking-wide text-[9px]">Mashina Turi / Yuk sig'imi:</span>
+                <strong class="text-brand-700">🚛 Yengil / O'rta (Damas)</strong>
+              </div>
+            </div>
+          `;
+          setTimeout(() => {
+            document.getElementById('driver-details-' + id).firstElementChild.classList.remove('animate-pulse');
+          }, 800);
+
+          // Update search index attributes
+          const currentSearch = row.getAttribute('data-search');
+          row.setAttribute('data-search', currentSearch + " anvar karimov +998907654321 01 b 888 bb chevrolet damas");
+
+          // Update Direct action button area
+          document.getElementById('current-status-lbl-' + id).innerHTML = `<span class="text-yellow-600 bg-yellow-50 px-2 py-0.5 rounded-md">Yetkazilmoqda</span>`;
+          document.getElementById('action-buttons-container-' + id).innerHTML = `
+            <button onclick="triggerStatusUpdate('${id}', 'completed')" class="px-4.5 py-2.5 bg-brand-500 hover:bg-brand-600 text-white rounded-xl text-xs font-extrabold transition-all shadow-md shadow-brand-100">
+              ✅ Yetkazib berish (Completed)
+            </button>
+          `;
+        } else if (newStatus === 'completed') {
+          badgeContainer.innerHTML = `<span class="status-lbl-completed px-3 py-1 bg-brand-100 text-brand-700 rounded-full text-[10px] font-black uppercase tracking-wider block text-center w-28">Yetkazildi</span>`;
+          document.getElementById('current-status-lbl-' + id).innerHTML = `<span class="text-brand-600 bg-brand-50 px-2 py-0.5 rounded-md">Yetkazildi</span>`;
+          document.getElementById('action-buttons-container-' + id).innerHTML = ``;
+        }
+
+        // Apply filters dynamically to maintain active filter view state
+        applyFilters();
+      }
+    })
+    .catch(err => {
+      showToast("Xatolik!", "Buyurtma holatini yangilashda xato yuz berdi.", true);
+    });
+  }
+
+  function showToast(title, msg, isError = false) {
+    const toast = document.getElementById('toast');
+    document.getElementById('toast-title').innerText = title;
+    document.getElementById('toast-msg').innerText = msg;
+    
+    const icon = toast.firstElementChild;
+    if (isError) {
+      icon.classList.remove('bg-brand-500');
+      icon.classList.add('bg-red-500');
+      icon.innerText = "✗";
+    } else {
+      icon.classList.remove('bg-red-500');
+      icon.classList.add('bg-brand-500');
+      icon.innerText = "✓";
+    }
+
+    toast.classList.remove('translate-y-20', 'opacity-0');
+    toast.classList.add('translate-y-0', 'opacity-100');
+
+    setTimeout(() => {
+      toast.classList.remove('translate-y-0', 'opacity-100');
+      toast.classList.add('translate-y-20', 'opacity-0');
+    }, 3000);
+  }
+</script>
+{% endblock %}

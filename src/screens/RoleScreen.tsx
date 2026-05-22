@@ -17,7 +17,7 @@ export const RoleScreen = ({ onBack, onRoleSelect }: { onBack: () => void, onRol
           </TouchableOpacity>
         </View>
         <Image 
-          source={{ uri: 'tezkor_yukchi' }} 
+          source={{ uri: 'load_uz' }} 
           style={styles.logo} 
           resizeMode="contain" 
         />

@@ -91,7 +91,7 @@ export const LoadingScreen = ({ onFinish }: { onFinish: () => void }) => {
     <View style={styles.loadingContainer}>
       <Animated.View style={[styles.imageContainer, { opacity: fadeAnim }]}>
         <Image 
-          source={{ uri: 'tezkor_yukchi' }} 
+          source={{ uri: 'load_uz' }} 
           style={styles.logo} 
           resizeMode="contain" 
         />

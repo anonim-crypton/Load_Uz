@@ -14,13 +14,13 @@ import { API_URL } from './src/lib/config';
 import { sendVerificationSMS } from './EskizService';
 
 import { LoadingScreen } from './src/screens/LoadingScreen';
+import { IntroScreen } from './src/screens/IntroScreen';
 import { WelcomeScreen } from './src/screens/WelcomeScreen';
 import { PhoneEntryScreen } from './src/screens/PhoneEntryScreen';
 import { OtpScreen } from './src/screens/OtpScreen';
 import { SuccessScreen } from './src/screens/SuccessScreen';
 import { RoleScreen } from './src/screens/RoleScreen';
 import { RegistrationScreen } from './src/screens/RegistrationScreen';
-import FaceVerificationScreen from './src/screens/FaceVerificationScreen';
 import FinalRegistrationScreen from './src/screens/FinalRegistrationScreen';
 import { CreatePasswordScreen } from './src/screens/CreatePasswordScreen';
 import { PinCodeScreen } from './src/screens/PinCodeScreen';
@@ -48,13 +48,13 @@ const fetchWithTimeout = async (url: string, options: any = {}, timeout = 60000)
 };
 
 function AppContent() {
-  // state: 'loading' | 'welcome' | 'phone' | 'otp' | 'create_password' | 'pin_setup' | 'pin_entry' | 'login' | 'success' | 'role' | 'register' | 'face' | 'final' | 'main'
-  const [currentScreen, setCurrentScreen] = useState<'loading' | 'welcome' | 'phone' | 'otp' | 'create_password' | 'pin_setup' | 'pin_entry' | 'login' | 'success' | 'role' | 'register' | 'face' | 'final' | 'main'>('loading');
+  // state: 'loading' | 'intro' | 'welcome' | 'phone' | 'otp' | 'create_password' | 'pin_setup' | 'pin_entry' | 'login' | 'success' | 'role' | 'register' | 'final' | 'main'
+  const [currentScreen, setCurrentScreen] = useState<'loading' | 'intro' | 'welcome' | 'phone' | 'otp' | 'create_password' | 'pin_setup' | 'pin_entry' | 'login' | 'success' | 'role' | 'register' | 'final' | 'main'>('loading');
   const [isGlobalLoading, setIsGlobalLoading] = useState(false);
   const [phoneNumber, setPhoneNumber] = useState('');
   const [selectedRole, setSelectedRole] = useState<'driver' | 'user'>('user');
   const [authPhase, setAuthPhase] = useState<'register' | 'login'>('register');
-  const [userData, setUserData] = useState({
+  const [userData, setUserData] = useState<any>({
     password: '',
     passportNumber: '',
     birthDate: '',
@@ -201,7 +201,7 @@ function AppContent() {
           navigateWithLoading('main', 400);
           // Agar haydovchi profili yaratilmagan bo'lsa, uni ro'yxatdan o'tish (register) bosqichiga yuboramiz!
           setSelectedRole('driver');
-          setUserData(prev => ({
+          setUserData((prev: any) => ({
             ...prev,
             phoneNumber: phoneNumber || userData.phoneNumber,
             carNumber: null,
@@ -272,9 +272,13 @@ function AppContent() {
               faceImage: null,
               pinCode: null,
             });
-            navigateWithLoading('welcome');
+            navigateWithLoading('intro');
           }
         }} />
+      )}
+
+      {currentScreen === 'intro' && (
+        <IntroScreen onContinue={() => navigateWithLoading('welcome')} />
       )}
 
       {currentScreen === 'welcome' && (
@@ -358,22 +362,13 @@ function AppContent() {
             }
           }}
           onNext={(passport, birth) => {
-            setUserData(prev => ({ ...prev, passportNumber: passport, birthDate: birth }));
+            setUserData((prev: any) => ({ ...prev, passportNumber: passport, birthDate: birth }));
             navigateWithLoading('final');
           }}
         />
       )}
 
-      {currentScreen === 'face' && (
-        <FaceVerificationScreen 
-          onBack={() => navigateWithLoading('register')}
-          onComplete={(imageUri) => {
-            setUserData(prev => ({ ...prev, faceImage: imageUri }));
-            navigateWithLoading('final');
-          }}
-          userData={userData}
-        />
-      )}
+
 
       {currentScreen === 'final' && (
         <FinalRegistrationScreen 

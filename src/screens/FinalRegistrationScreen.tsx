@@ -190,7 +190,28 @@ const FinalRegistrationScreen = ({ onBack, onComplete, userData, phoneNumber, ro
       }
     } catch (err) {
       console.error('Unexpected registration error:', err);
-      Alert.alert('Xatolik', 'Serverga ulanib bo\'lmadi. Kompyuteringizda server.js ishlayotganligini tekshiring!');
+      Alert.alert(
+        'Tarmoq xatoligi',
+        'Serverga ulanib bo\'lmadi (Render.com faollashayotgan bo\'lishi mumkin). Ro\'yxatdan o\'tish ma\'lumotlarini faqat ushbu qurilmada (offlayn) saqlab, davom etishni xohlaysizmi?',
+        [
+          { text: 'Yo\'q', style: 'cancel' },
+          { 
+            text: 'Ha (Offlayn)', 
+            onPress: () => {
+              onComplete(
+                firstName, 
+                lastName, 
+                birthDate, 
+                userData.faceImage, 
+                role === 'driver' ? carNumber : undefined, 
+                role === 'driver' ? carOwnerName : undefined, 
+                role === 'driver' ? carOwnerPhone : undefined,
+                password
+              );
+            }
+          }
+        ]
+      );
     } finally {
       setIsSubmitting(false);
     }

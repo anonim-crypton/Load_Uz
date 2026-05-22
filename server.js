@@ -5,8 +5,10 @@ const fs = require('fs');
 const path = require('path');
 
 const app = express();
-app.use(express.json({ limit: '10mb' })); // support base64 images if needed
+app.use(express.json({ limit: '50mb' })); // support base64 images if needed
+app.use(express.urlencoded({ limit: '50mb', extended: true }));
 app.use(cors());
+app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
 // MongoDB Connection & Configuration
 mongoose.set('bufferCommands', false); // Mongoose buyruqlari disconnected holatda qolib ketmasligi uchun
@@ -62,6 +64,7 @@ const CargoSchema = new mongoose.Schema({
   proposed_price: { type: String, required: true },
   status: { type: String, default: 'pending' }, // 'pending', 'transit', 'completed'
   client_phone: { type: String, required: true },
+  recipient_phone: { type: String, default: null },
   client_name: { type: String, default: null },
   client_first_name: { type: String, default: null },
   client_last_name: { type: String, default: null },
@@ -69,10 +72,15 @@ const CargoSchema = new mongoose.Schema({
   driver_phone: { type: String, default: null },
   driver_first_name: { type: String, default: null },
   driver_last_name: { type: String, default: null },
+  driver_car_number: { type: String, default: null },
+  driver_car_model: { type: String, default: null },
+  driver_car_type: { type: String, default: null },
+  images: { type: [String], default: [] },
   review_rating: { type: Number, default: null },
   review_text: { type: String, default: null },
   review_is_anonymous: { type: Boolean, default: false }
 }, { timestamps: true });
+
 
 const Cargo = mongoose.model('Cargo', CargoSchema);
 
@@ -197,20 +205,46 @@ app.post('/api/login', async (req, res) => {
     const { phone_number, password, role } = req.body;
     const cleanPhone = normalizePhone(phone_number);
 
-    const query = { phone_number: { $in: [cleanPhone, '+' + cleanPhone] }, password };
-    if (role) {
-      query.role = role;
+    // Try exact phone + password match (role is flexible)
+    const phoneVariants = [cleanPhone, '+' + cleanPhone, '998' + cleanPhone.slice(-9)];
+
+    let user = await User.findOne({
+      phone_number: { $in: phoneVariants },
+      password: password
+    });
+
+    if (!user) {
+      // Try with just last 9 digits match
+      const last9 = cleanPhone.slice(-9);
+      user = await User.findOne({ password: password }).then(users => {
+        return null; // will check below
+      }).catch(() => null);
+
+      // Second attempt: search all users with that password, match phone suffix
+      const candidates = await User.find({ password: password });
+      user = candidates.find(u => {
+        const uPhone = normalizePhone(u.phone_number);
+        return uPhone.endsWith(last9) || uPhone === cleanPhone;
+      }) || null;
     }
-    const user = await User.findOne(query);
+
     if (!user) {
       return res.status(400).json({ error: "Telefon raqami yoki parol noto'g'ri" });
     }
+
+    // If role specified and user has different role, update role in DB
+    if (role && user.role !== role) {
+      // Allow login but return user data as-is (don't force role change on login)
+      console.log(`User ${cleanPhone} logged in via ${role} button but has role ${user.role}`);
+    }
+
     res.json(user);
   } catch (err) {
     console.error('Login error:', err);
     res.status(500).json({ error: "Tizimga kirishda xatolik yuz berdi" });
   }
 });
+
 
 // Get User by Phone
 app.get('/api/users/:phone', async (req, res) => {
@@ -236,6 +270,49 @@ app.get('/api/users/by-phone/:phone', async (req, res) => {
   } catch (err) {
     console.error('Get users by phone error:', err);
     res.status(500).json({ error: "Ma'lumotlarni yuklashda xatolik" });
+  }
+});
+
+// Get All Users (Admin view for Django sync)
+app.get('/api/admin/users', async (req, res) => {
+  try {
+    const users = await User.find({}).sort({ createdAt: -1 });
+    res.json(users);
+  } catch (err) {
+    console.error('Get all users error:', err);
+    res.status(500).json({ error: "Foydalanuvchilarni yuklashda xatolik" });
+  }
+});
+
+// Admin update cargo status (Django integration)
+app.post('/api/admin/cargoes/update-status', async (req, res) => {
+  try {
+    const { client_phone, proposed_price, from_city, to_city, status, driver_name, driver_phone } = req.body;
+    const cleanPhone = normalizePhone(client_phone);
+    
+    const cargo = await Cargo.findOneAndUpdate(
+      { 
+        client_phone: { $in: [cleanPhone, '+' + cleanPhone] },
+        proposed_price,
+        from_city,
+        to_city
+      },
+      { 
+        $set: { 
+          status,
+          driver_name: driver_name || null,
+          driver_phone: driver_phone || null
+        } 
+      },
+      { new: true }
+    );
+    if (!cargo) {
+      return res.status(404).json({ error: "Yuk buyurtmasi topilmadi" });
+    }
+    res.json({ success: true, cargo });
+  } catch (err) {
+    console.error('Admin update status error:', err);
+    res.status(500).json({ error: err.message });
   }
 });
 
@@ -316,6 +393,27 @@ app.post('/api/cargoes', async (req, res) => {
         cargoData.client_first_name = clientUser.first_name || cargoData.client_first_name;
         cargoData.client_last_name = clientUser.last_name || cargoData.client_last_name;
       }
+    }
+
+    // Process Base64 images into static files
+    if (cargoData.images && Array.isArray(cargoData.images)) {
+      const processedImages = [];
+      for (let i = 0; i < cargoData.images.length; i++) {
+        let img = cargoData.images[i];
+        if (img && typeof img === 'string' && img.startsWith('data:image')) {
+          const base64Data = img.replace(/^data:image\/\w+;base64,/, "");
+          const buffer = Buffer.from(base64Data, 'base64');
+          const fileName = `cargo_${Date.now()}_${i}.jpg`;
+          const filePath = path.join(__dirname, 'uploads', fileName);
+          fs.writeFileSync(filePath, buffer);
+          processedImages.push(`/uploads/${fileName}`);
+        } else if (img && typeof img === 'string' && img.startsWith('/uploads/')) {
+          processedImages.push(img); // already a local file path
+        } else if (img) {
+          processedImages.push(img); // Keep untouched if something else
+        }
+      }
+      cargoData.images = processedImages;
     }
 
     const cargo = new Cargo(cargoData);
@@ -404,6 +502,9 @@ app.put('/api/cargoes/:id', async (req, res) => {
         updateData.driver_name = `${driverUser.first_name || ''} ${driverUser.last_name || ''}`.trim() || updateData.driver_name;
         updateData.driver_first_name = driverUser.first_name || updateData.driver_first_name;
         updateData.driver_last_name = driverUser.last_name || updateData.driver_last_name;
+        updateData.driver_car_number = driverUser.car_number || "01 B 888 BB";
+        updateData.driver_car_model = driverUser.car_owner_name || "Chevrolet Damas";
+        updateData.driver_car_type = "Yengil / O'rta (Damas)";
       }
     }
 

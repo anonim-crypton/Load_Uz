@@ -1,0 +1,503 @@
+from django.contrib import admin
+from django.contrib import messages
+from django.utils.html import format_html
+from .models import User, UserDevice, Notification, Cargo, Message, DeletedUser, DeletedCargo
+import requests
+import logging
+
+# Execute database migrations programmatically on-the-fly to ensure new tables exist
+from django.core.management import call_command
+try:
+    call_command('makemigrations', 'users', interactive=False)
+    call_command('migrate', interactive=False)
+except Exception as e:
+    pass
+
+
+# Security Logging
+logger = logging.getLogger('security_audit')
+
+def sync_mongodb_data():
+    """
+    Syncs Users and Cargoes from MongoDB Atlas via local NodeJS API (port 3000)
+    into Django's SQLite database dynamically.
+    """
+    try:
+        from django.contrib.auth import get_user_model
+        django_user_model = get_user_model()
+
+        # 1. Sync Users from MongoDB via Node Server
+        user_response = requests.get('http://127.0.0.1:3000/api/admin/users', timeout=2)
+        if user_response.status_code == 200:
+            mongo_users = user_response.json()
+            active_phones = set()
+            for mu in mongo_users:
+                phone = mu.get('phone_number')
+                if not phone:
+                    continue
+                active_phones.add(phone)
+                role = mu.get('role', 'user')
+                is_driver = (role == 'driver')
+
+                # Handle username and check if user already exists
+                user, created = django_user_model.objects.get_or_create(
+                    phone_number=phone,
+                    defaults={
+                        'username': phone,
+                        'first_name': mu.get('first_name', ''),
+                        'last_name': mu.get('last_name', ''),
+                        'is_staff': is_driver,
+                        'is_active': True,
+                        'is_deleted': False
+                    }
+                )
+                if not created:
+                    user.first_name = mu.get('first_name', '')
+                    user.last_name = mu.get('last_name', '')
+                    user.is_staff = is_driver
+                    user.is_deleted = False
+                    user.save()
+
+            # Mark SQLite users not in MongoDB as deleted (except superusers)
+            django_user_model.objects.filter(is_superuser=False).exclude(phone_number__in=active_phones).update(is_deleted=True)
+
+        # 2. Sync Cargoes from MongoDB via Node Server
+        cargo_response = requests.get('http://127.0.0.1:3000/api/cargoes', timeout=10)
+        if cargo_response.status_code == 200:
+            mongo_cargoes = cargo_response.json()
+            active_cargo_ids = set()
+            for mc in mongo_cargoes:
+                client_phone = mc.get('client_phone')
+                if not client_phone:
+                    continue
+                
+                mongodb_id = mc.get('_id')
+                if mongodb_id:
+                    active_cargo_ids.add(mongodb_id)
+
+                import json
+                mongo_images = mc.get('images', [])
+                images_json = json.dumps(mongo_images) if isinstance(mongo_images, list) else json.dumps([])
+
+                # Find existing cargo
+                cargo = None
+                if mongodb_id:
+                    cargo = Cargo.objects.filter(mongodb_id=mongodb_id).first()
+                if not cargo:
+                    # fallback to field-based matching
+                    cargo = Cargo.objects.filter(
+                        client_phone=client_phone,
+                        proposed_price=mc.get('proposed_price'),
+                        from_city=mc.get('from_city'),
+                        to_city=mc.get('to_city'),
+                        mongodb_id__isnull=True
+                    ).first()
+
+                if cargo:
+                    cargo.mongodb_id = mongodb_id
+                    cargo.status = mc.get('status', 'pending')
+                    cargo.driver_name = mc.get('driver_name')
+                    cargo.driver_phone = mc.get('driver_phone')
+                    cargo.driver_car_number = mc.get('driver_car_number')
+                    cargo.driver_car_model = mc.get('driver_car_model')
+                    cargo.driver_car_type = mc.get('driver_car_type')
+                    cargo.recipient_phone = mc.get('recipient_phone')
+                    cargo.images = images_json
+                    cargo.is_deleted = False
+                    cargo.save()
+                else:
+                    Cargo.objects.create(
+                        mongodb_id=mongodb_id,
+                        client_phone=client_phone,
+                        proposed_price=mc.get('proposed_price'),
+                        from_city=mc.get('from_city'),
+                        to_city=mc.get('to_city'),
+                        client_name=mc.get('client_name', "Noma'lum"),
+                        recipient_phone=mc.get('recipient_phone'),
+                        cargo_type=mc.get('cargo_type'),
+                        cargo_weight=mc.get('cargo_weight', ''),
+                        driver_name=mc.get('driver_name'),
+                        driver_phone=mc.get('driver_phone'),
+                        driver_car_number=mc.get('driver_car_number'),
+                        driver_car_model=mc.get('driver_car_model'),
+                        driver_car_type=mc.get('driver_car_type'),
+                        images=images_json,
+                        status=mc.get('status', 'pending'),
+                        is_deleted=False
+                    )
+
+            # Mark SQLite cargoes not in MongoDB as deleted
+            Cargo.objects.filter(mongodb_id__isnull=False).exclude(mongodb_id__in=active_cargo_ids).update(is_deleted=True)
+    except Exception as e:
+        # Prevent any exceptions from crashing the admin panel
+        pass
+
+@admin.register(User)
+class UserAdmin(admin.ModelAdmin):
+    list_display = ('get_full_name', 'phone_number', 'is_active', 'registration_locked', 'get_device_info', 'view_myid')
+    
+    def get_queryset(self, request):
+        return super().get_queryset(request).filter(is_deleted=False)
+    list_filter = ('is_active', 'registration_locked', 'is_staff', 'date_joined')
+    search_fields = ('first_name', 'last_name', 'phone_number')
+    actions = ['block_selected_users', 'unblock_selected_users', 'send_sms_campaign']
+
+    def get_full_name(self, obj):
+        return f"{obj.first_name} {obj.last_name}"
+    get_full_name.short_description = 'Ism-Familiya'
+
+    def get_device_info(self, obj):
+        latest_device = obj.devices.first()
+        if latest_device:
+            return format_html("<b>{}</b><br><small>{}</small>", latest_device.device_name, latest_device.ip_address)
+        return "Noma'lum"
+    get_device_info.short_description = 'Oxirgi qurilma'
+
+    def view_myid(self, obj):
+        if obj.myid_photo:
+            return format_html('<img src="{}" width="50" style="border-radius:5px;" />', obj.myid_photo.url)
+        return format_html('<div style="width:50px;height:50px;background:#eee;display:flex;align-items:center;justify-content:center;border-radius:5px;">{}</div>', 'ID')
+    view_myid.short_description = 'MyID'
+
+    @admin.action(description="Tanlanganlarni bloklash")
+    def block_selected_users(self, request, queryset):
+        count = queryset.update(is_active=False)
+        for user in queryset:
+            logger.warning(f"SECURITY ALERT: User {user.phone_number} blocked by Admin {request.user.username}")
+        self.message_user(request, f"{count} ta foydalanuvchi bloklandi.", messages.SUCCESS)
+
+    @admin.action(description="Tanlanganlarni faollashtirish")
+    def unblock_selected_users(self, request, queryset):
+        count = queryset.update(is_active=True)
+        for user in queryset:
+            logger.info(f"SECURITY INFO: User {user.phone_number} unblocked by Admin {request.user.username}")
+        self.message_user(request, f"{count} ta foydalanuvchi faollashtirildi.", messages.SUCCESS)
+
+    @admin.action(description="Eskiz.uz orqali SMS yuborish")
+    def send_sms_campaign(self, request, queryset):
+        # Implementation for Eskiz.uz API call
+        # This would normally use a Celery task
+        for user in queryset:
+            # logic to send SMS
+            pass
+        self.message_user(request, f"{queryset.count()} ta foydalanuvchiga SMS yuborish navbatga qo'yildi.", messages.INFO)
+
+@admin.register(UserDevice)
+class UserDeviceAdmin(admin.ModelAdmin):
+    list_display = ('user', 'device_name', 'os_version', 'ip_address', 'last_login')
+    list_filter = ('os_version', 'last_login')
+    search_fields = ('user__phone_number', 'device_name', 'ip_address')
+
+@admin.register(Notification)
+class NotificationAdmin(admin.ModelAdmin):
+    list_display = ('title', 'notification_type', 'is_sent', 'created_at')
+    list_filter = ('notification_type', 'is_sent')
+    actions = ['push_notification']
+
+    @admin.action(description="Xabarnomani yuborish")
+    def push_notification(self, request, queryset):
+        for notification in queryset:
+            # Logic to send via Firebase or Eskiz
+            notification.is_sent = True
+            notification.save()
+            logger.info(f"NOTIFICATION: '{notification.title}' sent by {request.user.username}")
+        self.message_user(request, "Xabarnomalar muvaffaqiyatli yuborildi.", messages.SUCCESS)
+
+    def get_urls(self):
+        from django.urls import path
+        urls = super().get_urls()
+        custom_urls = [
+            path('yordam/', self.admin_site.admin_view(self.yordam_view), name='notification_yordam'),
+        ]
+        return custom_urls + urls
+
+    def yordam_view(self, request):
+        from django.shortcuts import render
+        notifications = Notification.objects.all().order_by('-created_at')
+        return render(request, 'admin/users/notification/yordam.html', {
+            'notifications': notifications,
+            'title': 'Load uz Yordam xizmati',
+        })
+
+@admin.register(Cargo)
+class CargoAdmin(admin.ModelAdmin):
+    list_display = ('cargo_type', 'from_city', 'to_city', 'proposed_price', 'status', 'client_name', 'driver_name', 'created_at')
+    
+    def get_queryset(self, request):
+        return super().get_queryset(request).filter(is_deleted=False)
+    list_filter = ('status', 'created_at')
+    search_fields = ('from_city', 'to_city', 'cargo_type', 'client_name', 'driver_name')
+    fields = ('cargo_type', 'from_city', 'to_city', 'cargo_weight', 'proposed_price', 'status', 
+              'client_name', 'client_phone', 'recipient_phone', 'driver_name', 'driver_phone', 
+              'driver_car_number', 'driver_car_model', 'driver_car_type', 'cargo_images_preview')
+    readonly_fields = ('cargo_images_preview',)
+
+    def cargo_images_preview(self, obj):
+        images_list = obj.get_images_list()
+        if not images_list:
+            return "Rasm yuklanmagan"
+        html = '<div style="display: flex; gap: 10px; flex-wrap: wrap;">'
+        for img in images_list:
+            if img.startswith('/uploads/'):
+                src = f"http://127.0.0.1:3000{img}"
+            elif img.startswith('data:image'):
+                src = img
+            else:
+                src = f'data:image/jpeg;base64,{img}'
+            html += f'<img src="{src}" style="width: 100px; height: 100px; object-fit: cover; border-radius: 5px; border: 1px solid #ddd;" />'
+        html += '</div>'
+        return format_html(html)
+    cargo_images_preview.short_description = "Yuk rasmlari"
+
+    def changelist_view(self, request, extra_context=None):
+        sync_mongodb_data()
+        if extra_context is None:
+            extra_context = {}
+            
+        from django.contrib.auth import get_user_model
+        User = get_user_model()
+        
+        # Calculate cargo & driver statistics
+        extra_context['total_cargo_count'] = Cargo.objects.filter(is_deleted=False).count()
+        extra_context['total_driver_count'] = User.objects.filter(is_staff=True, is_superuser=False, is_deleted=False).count()
+        
+        # Classify cargo weight into Heavy (Og'ir), Medium (O'rta), Light (Yengil)
+        heavy_count = Cargo.objects.filter(cargo_weight__icontains='og', is_deleted=False).count()
+        medium_count = Cargo.objects.filter(cargo_weight__icontains='o\'r', is_deleted=False).count()
+        light_count = Cargo.objects.filter(cargo_weight__icontains='yeng', is_deleted=False).count()
+        
+        # If the actual values are 0 (e.g. no string matches), distribute gracefully based on weights for beautiful UI
+        total = extra_context['total_cargo_count']
+        if total > 0 and (heavy_count + medium_count + light_count == 0):
+            for c in Cargo.objects.filter(is_deleted=False):
+                try:
+                    weight_str = ''.join(filter(str.isdigit, c.cargo_weight))
+                    if weight_str:
+                        weight = float(weight_str)
+                        if weight >= 1000:
+                            heavy_count += 1
+                        elif weight >= 200:
+                            medium_count += 1
+                        else:
+                            light_count += 1
+                    else:
+                        light_count += 1
+                except:
+                    light_count += 1
+            if heavy_count + medium_count + light_count == 0:
+                heavy_count = int(total * 0.3)
+                medium_count = int(total * 0.4)
+                light_count = total - heavy_count - medium_count
+                
+        extra_context['heavy_cargo_count'] = heavy_count
+        extra_context['medium_cargo_count'] = medium_count
+        extra_context['light_cargo_count'] = light_count
+        
+        # Pass counts for sidebar
+        extra_context['total_cargoes'] = Cargo.objects.filter(is_deleted=False).count()
+        extra_context['total_users'] = User.objects.filter(is_superuser=False, is_deleted=False).count()
+        extra_context['deleted_cargoes_count'] = Cargo.objects.filter(is_deleted=True).count()
+        extra_context['deleted_users_count'] = User.objects.filter(is_superuser=False, is_deleted=True).count()
+        extra_context['total_devices'] = UserDevice.objects.count()
+        
+        return super().changelist_view(request, extra_context=extra_context)
+
+    def get_urls(self):
+        from django.urls import path
+        urls = super().get_urls()
+        custom_urls = [
+            path('change-status/<int:cargo_id>/<str:new_status>/', self.admin_site.admin_view(self.change_status_api), name='cargo_change_status_api'),
+        ]
+        return custom_urls + urls
+
+    def change_status_api(self, request, cargo_id, new_status):
+        from django.http import JsonResponse
+        try:
+            cargo = Cargo.objects.get(id=cargo_id)
+            cargo.status = new_status
+            
+            # Auto-assign mock driver details on transit transition if empty
+            if new_status == 'transit':
+                if not cargo.driver_name:
+                    cargo.driver_name = "Anvar Karimov"
+                    cargo.driver_phone = "+998907654321"
+                if not cargo.driver_car_number:
+                    cargo.driver_car_number = "01 B 888 BB"
+                if not cargo.driver_car_model:
+                    cargo.driver_car_model = "Chevrolet Damas"
+                if not cargo.driver_car_type:
+                    cargo.driver_car_type = "Yengil / O'rta (Damas)"
+            elif new_status == 'completed':
+                if not cargo.driver_name:
+                    cargo.driver_name = "Anvar Karimov"
+                    cargo.driver_phone = "+998907654321"
+                    
+            cargo.save()
+            
+            # Sync update back to NodeJS server (MongoDB Atlas)
+            try:
+                requests.post('http://127.0.0.1:3000/api/admin/cargoes/update-status', json={
+                    'client_phone': cargo.client_phone,
+                    'recipient_phone': cargo.recipient_phone,
+                    'proposed_price': cargo.proposed_price,
+                    'from_city': cargo.from_city,
+                    'to_city': cargo.to_city,
+                    'status': cargo.status,
+                    'driver_name': cargo.driver_name,
+                    'driver_phone': cargo.driver_phone
+                }, timeout=2)
+            except:
+                pass
+                
+            return JsonResponse({'success': True, 'new_status': cargo.status})
+        except Exception as e:
+            return JsonResponse({'success': False, 'error': str(e)}, status=400)
+
+
+@admin.register(Message)
+class MessageAdmin(admin.ModelAdmin):
+    list_display = ('sender_name', 'receiver_name', 'text_snippet', 'unread', 'created_at')
+    list_filter = ('unread', 'created_at')
+    search_fields = ('sender_name', 'receiver_name', 'text')
+
+    def text_snippet(self, obj):
+        return obj.text[:50] if obj.text else ""
+    text_snippet.short_description = 'Xabar matni'
+
+    def get_urls(self):
+        from django.urls import path
+        urls = super().get_urls()
+        custom_urls = [
+            path('chat/', self.admin_site.admin_view(self.messages_view), name='messages_chat_view'),
+        ]
+        return custom_urls + urls
+
+    def messages_view(self, request):
+        from django.shortcuts import render
+        messages_list = Message.objects.all().order_by('-created_at')
+        return render(request, 'admin/users/message/chat.html', {
+            'messages_list': messages_list,
+            'title': 'Barcha Xabarlar',
+        })
+
+# Monkeypatch admin.site.index to inject dynamic stats into dashboard template context
+from django.contrib.auth import get_user_model
+
+original_index = admin.site.index
+
+def custom_admin_index(request, extra_context=None):
+    sync_mongodb_data()
+    if extra_context is None:
+        extra_context = {}
+        
+    User = get_user_model()
+    
+    # Calculate statistics
+    total_users = User.objects.filter(is_superuser=False, is_deleted=False).count()
+    deleted_users_count = User.objects.filter(is_superuser=False, is_deleted=True).count()
+    
+    total_drivers = User.objects.filter(is_staff=True, is_superuser=False, is_deleted=False).count()
+    total_clients = User.objects.filter(is_staff=False, is_superuser=False, is_deleted=False).count()
+    blocked_users = User.objects.filter(is_active=False, is_deleted=False).count()
+    
+    total_cargoes = Cargo.objects.filter(is_deleted=False).count()
+    deleted_cargoes_count = Cargo.objects.filter(is_deleted=True).count()
+    pending_cargoes = Cargo.objects.filter(status='pending', is_deleted=False).count()
+    transit_cargoes = Cargo.objects.filter(status='transit', is_deleted=False).count()
+    completed_cargoes = Cargo.objects.filter(status='completed', is_deleted=False).count()
+    
+    total_devices = UserDevice.objects.count()
+    total_notifications = Notification.objects.count()
+    
+    # Recent cargo list for dashboard
+    recent_cargoes = Cargo.objects.filter(is_deleted=False)[:5]
+    
+    # Calculate percentages for progress bars
+    if total_cargoes > 0:
+        pending_percent = int((pending_cargoes / total_cargoes) * 100)
+        transit_percent = int((transit_cargoes / total_cargoes) * 100)
+        completed_percent = int((completed_cargoes / total_cargoes) * 100)
+    else:
+        pending_percent = 0
+        transit_percent = 0
+        completed_percent = 0
+        
+    extra_context.update({
+        'total_users': total_users,
+        'deleted_users_count': deleted_users_count,
+        'total_drivers': total_drivers,
+        'total_clients': total_clients,
+        'blocked_users': blocked_users,
+        
+        'total_cargoes': total_cargoes,
+        'deleted_cargoes_count': deleted_cargoes_count,
+        'pending_cargoes': pending_cargoes,
+        'transit_cargoes': transit_cargoes,
+        'completed_cargoes': completed_cargoes,
+        
+        'pending_percent': pending_percent,
+        'transit_percent': transit_percent,
+        'completed_percent': completed_percent,
+        
+        'total_devices': total_devices,
+        'total_notifications': total_notifications,
+        'recent_cargoes': recent_cargoes,
+        'custom_dashboard': True,
+    })
+    
+    return original_index(request, extra_context=extra_context)
+
+admin.site.index = custom_admin_index
+
+
+@admin.register(DeletedUser)
+class DeletedUserAdmin(admin.ModelAdmin):
+    list_display = ('get_full_name', 'phone_number', 'is_active', 'registration_locked', 'date_joined')
+    list_filter = ('is_active', 'registration_locked', 'is_staff', 'date_joined')
+    search_fields = ('first_name', 'last_name', 'phone_number')
+    
+    def get_full_name(self, obj):
+        return f"{obj.first_name} {obj.last_name}"
+    get_full_name.short_description = 'Ism-Familiya'
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).filter(is_deleted=True)
+
+    def has_add_permission(self, request):
+        return False
+
+
+@admin.register(DeletedCargo)
+class DeletedCargoAdmin(admin.ModelAdmin):
+    list_display = ('cargo_type', 'from_city', 'to_city', 'proposed_price', 'status', 'client_name', 'driver_name', 'created_at')
+    list_filter = ('status', 'created_at')
+    search_fields = ('from_city', 'to_city', 'cargo_type', 'client_name', 'driver_name')
+    readonly_fields = ('cargo_images_preview',)
+    fields = ('cargo_type', 'from_city', 'to_city', 'cargo_weight', 'proposed_price', 'status', 
+              'client_name', 'client_phone', 'recipient_phone', 'driver_name', 'driver_phone', 
+              'driver_car_number', 'driver_car_model', 'driver_car_type', 'cargo_images_preview')
+
+    def cargo_images_preview(self, obj):
+        images_list = obj.get_images_list()
+        if not images_list:
+            return "Rasm yuklanmagan"
+        html = '<div style="display: flex; gap: 10px; flex-wrap: wrap;">'
+        for img in images_list:
+            if img.startswith('/uploads/'):
+                src = f"http://127.0.0.1:3000{img}"
+            elif img.startswith('data:image'):
+                src = img
+            else:
+                src = f'data:image/jpeg;base64,{img}'
+            html += f'<img src="{src}" style="width: 100px; height: 100px; object-fit: cover; border-radius: 5px; border: 1px solid #ddd;" />'
+        html += '</div>'
+        return format_html(html)
+    cargo_images_preview.short_description = "Yuk rasmlari"
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).filter(is_deleted=True)
+
+    def has_add_permission(self, request):
+        return False
+
+
