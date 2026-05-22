@@ -238,7 +238,9 @@ class CargoAdmin(admin.ModelAdmin):
             return "Rasm yuklanmagan"
         html = '<div style="display: flex; gap: 10px; flex-wrap: wrap;">'
         for img in images_list:
-            if img.startswith('/uploads/'):
+            if img.startswith('http'):
+                src = img
+            elif img.startswith('/uploads/'):
                 src = f"http://127.0.0.1:3000{img}"
             elif img.startswith('data:image'):
                 src = img
@@ -483,7 +485,9 @@ class DeletedCargoAdmin(admin.ModelAdmin):
             return "Rasm yuklanmagan"
         html = '<div style="display: flex; gap: 10px; flex-wrap: wrap;">'
         for img in images_list:
-            if img.startswith('/uploads/'):
+            if img.startswith('http'):
+                src = img
+            elif img.startswith('/uploads/'):
                 src = f"http://127.0.0.1:3000{img}"
             elif img.startswith('data:image'):
                 src = img

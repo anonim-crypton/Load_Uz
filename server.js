@@ -3,7 +3,13 @@ const mongoose = require('mongoose');
 const cors = require('cors');
 const fs = require('fs');
 const path = require('path');
+const cloudinary = require('cloudinary').v2;
 
+cloudinary.config({
+  cloud_name: 'mediaflows_8cf6b593-b61f-4be5-819f-29570ee735ab',
+  api_key: '953343216725391',
+  api_secret: 'iF4hHlfBaYj-3Ntk34ke0iK0ScI'
+});
 const app = express();
 app.use(express.json({ limit: '50mb' })); // support base64 images if needed
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
@@ -395,22 +401,23 @@ app.post('/api/cargoes', async (req, res) => {
       }
     }
 
-    // Process Base64 images into static files
+    // Process Base64 images into Cloudinary URLs
     if (cargoData.images && Array.isArray(cargoData.images)) {
       const processedImages = [];
       for (let i = 0; i < cargoData.images.length; i++) {
         let img = cargoData.images[i];
         if (img && typeof img === 'string' && img.startsWith('data:image')) {
-          const base64Data = img.replace(/^data:image\/\w+;base64,/, "");
-          const buffer = Buffer.from(base64Data, 'base64');
-          const fileName = `cargo_${Date.now()}_${i}.jpg`;
-          const filePath = path.join(__dirname, 'uploads', fileName);
-          fs.writeFileSync(filePath, buffer);
-          processedImages.push(`/uploads/${fileName}`);
-        } else if (img && typeof img === 'string' && img.startsWith('/uploads/')) {
-          processedImages.push(img); // already a local file path
+          try {
+            const result = await cloudinary.uploader.upload(img, {
+              folder: 'tezkor_yukchi/cargoes',
+              resource_type: 'image'
+            });
+            processedImages.push(result.secure_url);
+          } catch (uploadError) {
+            console.error('Cloudinary upload error:', uploadError);
+          }
         } else if (img) {
-          processedImages.push(img); // Keep untouched if something else
+          processedImages.push(img); // Keep untouched if it's already a URL
         }
       }
       cargoData.images = processedImages;

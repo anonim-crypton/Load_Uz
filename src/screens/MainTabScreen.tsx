@@ -1433,7 +1433,7 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
       >
         {firstImage ? (
           <Image
-            source={{ uri: firstImage.startsWith('/uploads/') ? `${API_URL}${firstImage}` : (firstImage.startsWith('data:') ? firstImage : `data:image/jpeg;base64,${firstImage}`) }}
+            source={{ uri: firstImage.startsWith('http') ? firstImage : (firstImage.startsWith('/uploads/') ? `${API_URL}${firstImage}` : (firstImage.startsWith('data:') ? firstImage : `data:image/jpeg;base64,${firstImage}`)) }}
             style={{ width: '100%', height: '100%', objectFit: 'cover' }}
           />
         ) : (
@@ -4870,7 +4870,7 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
             {viewerImages.length > 0 && (
               <>
                 <Image 
-                  source={{ uri: viewerImages[viewerIndex].startsWith('/uploads/') ? `${API_URL}${viewerImages[viewerIndex]}` : (viewerImages[viewerIndex].startsWith('data:') ? viewerImages[viewerIndex] : `data:image/jpeg;base64,${viewerImages[viewerIndex]}`) }} 
+                  source={{ uri: viewerImages[viewerIndex].startsWith('http') ? viewerImages[viewerIndex] : (viewerImages[viewerIndex].startsWith('/uploads/') ? `${API_URL}${viewerImages[viewerIndex]}` : (viewerImages[viewerIndex].startsWith('data:') ? viewerImages[viewerIndex] : `data:image/jpeg;base64,${viewerImages[viewerIndex]}`)) }} 
                   style={styles.viewerLargeImage} 
                 />
                 {viewerImages.length > 1 && (
@@ -4886,7 +4886,7 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
                 <View style={styles.viewerThumbnailsContainer}>
                   {viewerImages.map((img, i) => (
                     <TouchableOpacity key={i} onPress={() => setViewerIndex(i)} style={[styles.viewerThumbnailWrapper, viewerIndex === i && styles.viewerThumbnailActive]}>
-                      <Image source={{ uri: img.startsWith('/uploads/') ? `${API_URL}${img}` : (img.startsWith('data:') ? img : `data:image/jpeg;base64,${img}`) }} style={styles.viewerThumbnail} />
+                      <Image source={{ uri: img.startsWith('http') ? img : (img.startsWith('/uploads/') ? `${API_URL}${img}` : (img.startsWith('data:') ? img : `data:image/jpeg;base64,${img}`)) }} style={styles.viewerThumbnail} />
                     </TouchableOpacity>
                   ))}
                 </View>
