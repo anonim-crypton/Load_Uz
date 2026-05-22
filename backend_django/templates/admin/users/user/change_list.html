@@ -5,7 +5,7 @@
   {{ block.super }}
   <style>
     /* Hide native elements */
-    #changelist-filter, .object-tools, #content-title, .content > h1, #changelist-search, #nav-sidebar, .breadcrumbs {
+    #changelist-filter, .object-tools, #content-title, .content > h1, #changelist-search, #nav-sidebar, .breadcrumbs, #header {
       display: none !important;
     }
     #changelist { display: block !important; width: 100% !important; background: transparent; border: none; box-shadow: none; }
@@ -57,6 +57,69 @@
       z-index: 5;
       transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
     }
+
+    /* Uiverse Button CSS */
+    .cssbuttons-io-button {
+      background: #a370f0;
+      color: white;
+      font-family: inherit;
+      padding: 0.35em;
+      padding-left: 1.2em;
+      font-size: 17px;
+      font-weight: 500;
+      border-radius: 0.9em;
+      border: none;
+      letter-spacing: 0.05em;
+      display: flex;
+      align-items: center;
+      box-shadow: inset 0 0 1.6em -0.6em #714da6;
+      overflow: hidden;
+      position: relative;
+      height: 2.8em;
+      padding-right: 3.3em;
+      cursor: pointer;
+    }
+
+    .cssbuttons-io-button .icon {
+      background: white;
+      margin-left: 1em;
+      position: absolute;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 2.2em;
+      width: 2.2em;
+      border-radius: 0.7em;
+      box-shadow: 0.1em 0.1em 0.6em 0.2em #7b52b9;
+      right: 0.3em;
+      transition: all 0.3s;
+    }
+
+    .cssbuttons-io-button:hover .icon {
+      width: calc(100% - 0.6em);
+    }
+
+    .cssbuttons-io-button .icon svg {
+      width: 1.1em;
+      transition: transform 0.3s;
+      color: #7b52b9;
+    }
+
+    .cssbuttons-io-button:hover .icon svg {
+      transform: translateX(0.1em);
+    }
+
+    .cssbuttons-io-button:active .icon {
+      transform: scale(0.95);
+    }
+    
+    /* Search Input Hover Width effect */
+    .search-input-wrapper input {
+      width: 280px;
+    }
+    .search-input-wrapper input:focus {
+      width: 380px;
+    }
   </style>
 
   <!-- Tailwind CSS -->
@@ -101,12 +164,48 @@
   </div>
 
   <!-- SEARCH INPUT -->
-  <form id="custom-search-form" method="GET" action="" class="relative">
-    <div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-      <svg class="w-5 h-5 text-[#8e8e93]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
+  <form id="custom-search-form" method="GET" action="" class="flex items-center gap-4">
+    <div class="relative search-input-wrapper">
+      <input
+        placeholder="Ism, Familiya, ID raqam..."
+        class="input shadow-lg focus:border-2 border-gray-300 px-5 py-3 rounded-xl transition-all outline-none text-[#1c1c1e] text-sm font-medium"
+        name="q"
+        type="search"
+        value="{{ search_q|default_if_none:'' }}"
+      />
+      <svg
+        class="w-6 h-6 absolute top-3 right-3 text-gray-500 pointer-events-none"
+        stroke="currentColor"
+        stroke-width="1.5"
+        viewBox="0 0 24 24"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+      >
+        <path
+          d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z"
+          stroke-linejoin="round"
+          stroke-linecap="round"
+        ></path>
+      </svg>
     </div>
-    <input type="text" name="q" value="{{ search_q|default_if_none:'' }}" placeholder="Ism, Familiya, ID raqam, Telefon, Pasport yoki Tug'ilgan yil..." 
-           class="w-full pl-11 pr-4 py-3.5 bg-white border border-[#e5e5ea] rounded-2xl text-sm font-semibold text-[#1c1c1e] placeholder-[#aeaeb2] focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 transition-all shadow-sm">
+    
+    <button type="submit" class="cssbuttons-io-button shadow-lg">
+      Search
+      <div class="icon">
+        <svg
+          height="24"
+          width="24"
+          viewBox="0 0 24 24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path d="M0 0h24v24H0z" fill="none"></path>
+          <path
+            d="M16.172 11l-5.364-5.364 1.414-1.414L20 12l-7.778 7.778-1.414-1.414L16.172 13H4v-2z"
+            fill="currentColor"
+          ></path>
+        </svg>
+      </div>
+    </button>
     {% if active_day %}
       <input type="hidden" name="day" value="{{ active_day }}">
     {% endif %}
