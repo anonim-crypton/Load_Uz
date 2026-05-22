@@ -227,6 +227,9 @@ class CargoAdmin(admin.ModelAdmin):
     def get_queryset(self, request):
         return super().get_queryset(request).filter(is_deleted=False)
 
+    def has_add_permission(self, request):
+        return False
+
     def delete_model(self, request, obj):
         # Soft delete in Node.js
         if obj.mongodb_id:

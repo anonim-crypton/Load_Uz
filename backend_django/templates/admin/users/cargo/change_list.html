@@ -68,12 +68,12 @@
       <p class="text-xs text-[#8e8e93] font-semibold mt-1">Haqiqiy vaqt rejimida yuklar, mijozlar va yetkazib beruvchilarni boshqarish</p>
     </div>
     
-    <!-- Add new cargo native action -->
-    <a href="/admin/users/cargo/add/" class="px-4.5 py-2.5 bg-brand-500 hover:bg-brand-600 text-white font-bold text-xs rounded-xl transition-all shadow-md shadow-brand-100 flex items-center gap-1.5 animate-none hover:no-underline">
+    <!-- Back to Dashboard -->
+    <a href="/admin/" class="px-4.5 py-2.5 bg-[#f2f2f7] hover:bg-[#e5e5ea] text-[#3a3a3c] font-bold text-xs rounded-xl transition-all shadow-sm flex items-center gap-1.5 animate-none hover:no-underline">
       <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M15 19l-7-7 7-7" />
       </svg>
-      Yangi Yuk Qo'shish
+      Orqaga
     </a>
   </div>
 
@@ -664,8 +664,115 @@
 
   function executeDeleteCargo() {
     if (!selectedCargoIdForMenu) return;
-    // Redirect to Django's native delete confirmation page
-    window.location.href = `/admin/users/cargo/${selectedCargoIdForMenu}/delete/`;
+    contextMenu.classList.add('hidden');
+    // Show custom delete confirmation modal
+    const modal = document.getElementById('custom-delete-modal');
+    modal.classList.remove('hidden');
+    // Trigger reflow
+    void modal.offsetWidth;
+    modal.firstElementChild.classList.remove('scale-95', 'opacity-0');
+    modal.firstElementChild.classList.add('scale-100', 'opacity-100');
+  }
+
+  function closeDeleteModal() {
+    const modal = document.getElementById('custom-delete-modal');
+    modal.firstElementChild.classList.remove('scale-100', 'opacity-100');
+    modal.firstElementChild.classList.add('scale-95', 'opacity-0');
+    setTimeout(() => modal.classList.add('hidden'), 200);
+  }
+
+  function confirmCustomDelete() {
+    if (!selectedCargoIdForMenu) return;
+    closeDeleteModal();
+    
+    // AJAX Request to Django's native delete endpoint using POST (bypassing confirmation page)
+    fetch(`/admin/users/cargo/${selectedCargoIdForMenu}/delete/`, {
+      method: 'POST',
+      headers: {
+        'X-CSRFToken': '{{ csrf_token }}',
+        'Content-Type': 'application/x-www-form-urlencoded'
+      },
+      body: 'post=yes'
+    })
+    .then(response => {
+      // Django returns a redirect on success, so response.ok is true
+      if (response.ok || response.redirected) {
+        // Show Custom Success Message
+        const successMsg = document.getElementById('custom-success-info');
+        document.getElementById('custom-success-text').innerText = "Yuk muvaffaqiyatli o'chirildi!";
+        successMsg.classList.remove('hidden');
+        successMsg.classList.remove('-translate-y-full', 'opacity-0');
+        successMsg.classList.add('translate-y-0', 'opacity-100');
+        
+        // Remove row from UI
+        const row = document.getElementById('row-' + selectedCargoIdForMenu);
+        if (row) {
+          row.style.display = 'none';
+        }
+        
+        // Auto-hide after 4 seconds
+        setTimeout(closeCustomSuccess, 4000);
+      } else {
+        showToast("Xatolik", "Yukni o'chirishda xatolik yuz berdi", true);
+      }
+    })
+    .catch(err => {
+      showToast("Xatolik", "Tarmoq xatosi yuz berdi", true);
+    });
+  }
+
+  function closeCustomSuccess() {
+    const successMsg = document.getElementById('custom-success-info');
+    successMsg.classList.remove('translate-y-0', 'opacity-100');
+    successMsg.classList.add('-translate-y-full', 'opacity-0');
+    setTimeout(() => successMsg.classList.add('hidden'), 300);
   }
 </script>
+
+<!-- CUSTOM DELETE CONFIRMATION MODAL -->
+<div id="custom-delete-modal" class="hidden fixed inset-0 z-[200] flex items-center justify-center p-4">
+  <div class="absolute inset-0 bg-black/40 backdrop-blur-sm" onclick="closeDeleteModal()"></div>
+  <div class="relative bg-white rounded-3xl p-6 w-full max-w-sm shadow-2xl transform scale-95 opacity-0 transition-all duration-200">
+    <div class="w-12 h-12 rounded-full bg-red-100 flex items-center justify-center mx-auto mb-4">
+      <svg class="w-6 h-6 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+    </div>
+    <h3 class="text-lg font-black text-center text-[#1c1c1e] mb-2 font-outfit">Yukni o'chirasizmi?</h3>
+    <p class="text-sm text-[#8e8e93] text-center mb-6 font-semibold">Bu yuk ro'yxatdan va ilovadan yo'qoladi va "O'chirilgan yuklar" bo'limiga o'tadi.</p>
+    <div class="flex gap-3">
+      <button onclick="closeDeleteModal()" class="flex-1 py-3 bg-[#f2f2f7] hover:bg-[#e5e5ea] rounded-xl text-[#3a3a3c] font-bold text-sm transition-colors">Yo'q</button>
+      <button onclick="confirmCustomDelete()" class="flex-1 py-3 bg-red-500 hover:bg-red-600 rounded-xl text-white font-bold text-sm transition-colors shadow-md shadow-red-100">Ha, o'chirish</button>
+    </div>
+  </div>
+</div>
+
+<!-- CUSTOM SUCCESS MESSAGE (UIVERSE) -->
+<style>
+.info {
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
+  width: 320px;
+  padding: 12px;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: start;
+  background: #22c55e; /* Changed from blue to green */
+  border-radius: 8px;
+  box-shadow: 0px 4px 12px rgba(34, 197, 94, 0.4);
+}
+.info__icon { width: 20px; height: 20px; transform: translateY(-2px); margin-right: 8px; }
+.info__icon path { fill: #fff; }
+.info__title { font-weight: 500; font-size: 14px; color: #fff; flex-grow: 1; margin-right: 8px;}
+.info__close { width: 20px; height: 20px; cursor: pointer; flex-shrink: 0; }
+.info__close path { fill: #fff; }
+</style>
+<div id="custom-success-info" class="hidden fixed top-6 left-1/2 transform -translate-x-1/2 -translate-y-full opacity-0 transition-all duration-300 z-[300]">
+  <div class="info">
+      <div class="info__icon">
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" viewBox="0 0 24 24" height="24" fill="none"><path fill="#393a37" d="m12 1.5c-5.79844 0-10.5 4.70156-10.5 10.5 0 5.7984 4.70156 10.5 10.5 10.5 5.7984 0 10.5-4.7016 10.5-10.5 0-5.79844-4.7016-10.5-10.5-10.5zm.75 15.5625c0 .1031-.0844.1875-.1875.1875h-1.125c-.1031 0-.1875-.0844-.1875-.1875v-6.375c0-.1031.0844-.1875.1875-.1875h1.125c.1031 0 .1875.0844.1875.1875zm-.75-8.0625c-.2944-.00601-.5747-.12718-.7808-.3375-.206-.21032-.3215-.49305-.3215-.7875s.1155-.57718.3215-.7875c.2061-.21032.4864-.33149.7808-.3375.2944.00601.5747.12718.7808.3375.206.21032.3215.49305.3215.7875s-.1155.57718-.3215.7875c-.2061.21032-.4864.33149-.7808.3375z"></path></svg>
+      </div>
+      <div class="info__title" id="custom-success-text">Yuk o'chirildi</div>
+      <div class="info__close" onclick="closeCustomSuccess()"><svg height="20" viewBox="0 0 20 20" width="20" xmlns="http://www.w3.org/2000/svg"><path d="m15.8333 5.34166-1.175-1.175-4.6583 4.65834-4.65833-4.65834-1.175 1.175 4.65833 4.65834-4.65833 4.6583 1.175 1.175 4.65833-4.6583 4.6583 4.6583 1.175-1.175-4.6583-4.6583z" fill="#393a37"></path></svg></div>
+  </div>
+</div>
+
 {% endblock %}
