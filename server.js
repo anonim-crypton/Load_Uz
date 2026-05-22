@@ -122,10 +122,27 @@ const MessageSchema = new mongoose.Schema({
   receiverName: { type: String, required: true },
   text: { type: String, default: '' },
   media: { type: Array, default: [] }, // array of { uri: string, type: 'photo' | 'video' }
-  unread: { type: Boolean, default: true }
+  unread: { type: Boolean, default: true },
+  language: { type: String, default: '' }
 }, { timestamps: true });
 
 const Message = mongoose.model('Message', MessageSchema);
+
+// UserDevice Schema for tracking active sessions and device eviction/block
+const UserDeviceSchema = new mongoose.Schema({
+  phone_number: { type: String, required: true },
+  deviceId: { type: String, required: true },
+  device_name: { type: String, default: '' },
+  os_version: { type: String, default: '' },
+  ip_address: { type: String, default: '' },
+  location: { type: String, default: '' },
+  is_blocked: { type: Boolean, default: false },
+  is_logged_out: { type: Boolean, default: false },
+  last_login: { type: Date, default: Date.now }
+}, { timestamps: true });
+
+UserDeviceSchema.index({ phone_number: 1, deviceId: 1 }, { unique: true });
+const UserDevice = mongoose.model('UserDevice', UserDeviceSchema);
 
 
 // ==================== LOCAL FILESYSTEM SYNC UTILITIES ====================
@@ -398,6 +415,9 @@ app.delete('/api/users/:phone', async (req, res) => {
     // Delete mirrored local folder structure
     deleteUserLocalFolder(deletedUser);
 
+    // Also delete any associated user devices
+    await UserDevice.deleteMany({ phone_number: { $in: [cleanPhone, '+' + cleanPhone] } });
+
     res.json({ message: "Hisob muvaffaqiyatli o'chirildi" });
   } catch (err) {
     console.error('Delete user error:', err);
@@ -424,7 +444,7 @@ app.post('/api/cargoes', async (req, res) => {
       }
     }
 
-    // Process Base64 images into Cloudinary URLs
+    // Process Base64 images into Cloudinary URLs or Local Fallback
     if (cargoData.images && Array.isArray(cargoData.images)) {
       const processedImages = [];
       for (let i = 0; i < cargoData.images.length; i++) {
@@ -437,7 +457,21 @@ app.post('/api/cargoes', async (req, res) => {
             });
             processedImages.push(result.secure_url);
           } catch (uploadError) {
-            console.error('Cloudinary upload error:', uploadError);
+            console.error('Cloudinary upload error, falling back to local storage:', uploadError);
+            try {
+              const base64Data = img.replace(/^data:image\/\w+;base64,/, "");
+              const buffer = Buffer.from(base64Data, 'base64');
+              const fileName = `cargo_${Date.now()}_${i}.jpg`;
+              const filePath = path.join(__dirname, 'uploads', fileName);
+              if (!fs.existsSync(path.join(__dirname, 'uploads'))) {
+                fs.mkdirSync(path.join(__dirname, 'uploads'), { recursive: true });
+              }
+              fs.writeFileSync(filePath, buffer);
+              processedImages.push(`/uploads/${fileName}`);
+            } catch (fsError) {
+              console.error('Local fallback error:', fsError);
+              processedImages.push(img); // Last resort: keep raw base64 string
+            }
           }
         } else if (img) {
           processedImages.push(img); // Keep untouched if it's already a URL
@@ -586,7 +620,7 @@ app.post('/api/users/status', async (req, res) => {
 // Send a chat message
 app.post('/api/messages', async (req, res) => {
   try {
-    const { chatId, senderPhone, senderName, receiverPhone, receiverName, text, media } = req.body;
+    const { chatId, senderPhone, senderName, receiverPhone, receiverName, text, media, language } = req.body;
     if (!chatId || !senderPhone || !receiverPhone) {
       return res.status(400).json({ error: "Suhbat xonasi va telefon raqamlari talab etiladi" });
     }
@@ -599,7 +633,8 @@ app.post('/api/messages', async (req, res) => {
       receiverName,
       text: text || '',
       media: media || [],
-      unread: true
+      unread: true,
+      language: language || ''
     });
 
     await message.save();
@@ -649,6 +684,181 @@ app.put('/api/messages/read', async (req, res) => {
 });
 
 
+// Helper function to resolve IP address to location
+async function getIPLocation(ip) {
+  if (!ip) return 'Noma\'lum';
+  // Normalize ipv6-mapped ipv4 loopback/private IPs
+  const cleanIp = ip.replace(/^::ffff:/, '');
+  if (cleanIp === '::1' || cleanIp === '127.0.0.1' || cleanIp.startsWith('192.168.') || cleanIp.startsWith('10.')) {
+    return 'Toshkent, O\'zbekiston (Lokal)';
+  }
+  try {
+    const res = await fetch(`http://ip-api.com/json/${cleanIp}`);
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.status === 'success') {
+        const city = data.city || '';
+        const country = data.country || '';
+        return city && country ? `${city}, ${country}` : city || country || 'O\'zbekiston';
+      }
+    }
+  } catch (err) {
+    console.error('GeoIP lookup error:', err);
+  }
+  return 'O\'zbekiston';
+}
+
+// Global variables for operator status and typing indicator
+let last_admin_ping = 0;
+const operator_typing_states = {};
+
+// Register and/or check status of a device session
+app.post('/api/devices/check-status', async (req, res) => {
+  try {
+    const { phone_number, deviceId, device_name, os_version } = req.body;
+    if (!deviceId) {
+      return res.status(400).json({ error: "deviceId talab etiladi" });
+    }
+
+    const clientIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '';
+    let is_blocked = false;
+    let is_logged_out = false;
+
+    if (phone_number && phone_number.toLowerCase() !== 'support') {
+      const cleanPhone = normalizePhone(phone_number);
+
+      // Verify that the user actually exists in the MongoDB User collection.
+      // If deleted, evict the user immediately.
+      const userExists = await User.findOne({ phone_number: { $in: [cleanPhone, '+' + cleanPhone] } });
+      if (!userExists) {
+        return res.json({
+          is_blocked: false,
+          is_logged_out: true,
+          is_operator_online: (Date.now() - last_admin_ping) < 10000,
+          is_operator_typing: cleanPhone ? (operator_typing_states[cleanPhone] || false) : false
+        });
+      }
+
+      // Lookup IP geo-location
+      const resolvedLocation = await getIPLocation(clientIp);
+      let device = await UserDevice.findOne({ phone_number: cleanPhone, deviceId });
+      
+      if (!device) {
+        device = new UserDevice({
+          phone_number: cleanPhone,
+          deviceId,
+          device_name: device_name || 'Noma\'lum',
+          os_version: os_version || 'Noma\'lum',
+          ip_address: clientIp,
+          location: resolvedLocation,
+          last_login: new Date()
+        });
+      } else {
+        device.device_name = device_name || device.device_name;
+        device.os_version = os_version || device.os_version;
+        device.ip_address = clientIp;
+        device.location = resolvedLocation;
+        device.last_login = new Date();
+      }
+      await device.save();
+
+      is_blocked = device.is_blocked;
+      is_logged_out = device.is_logged_out;
+    }
+
+    const cleanPhoneKey = phone_number ? normalizePhone(phone_number) : '';
+    const is_operator_typing = cleanPhoneKey ? (operator_typing_states[cleanPhoneKey] || false) : false;
+    const is_operator_online = (Date.now() - last_admin_ping) < 10000;
+
+    res.json({
+      is_blocked,
+      is_logged_out,
+      is_operator_online,
+      is_operator_typing
+    });
+  } catch (err) {
+    console.error('Check status error:', err);
+    res.status(500).json({ error: "Statusni tekshirishda xatolik" });
+  }
+});
+
+// Admin endpoint to get all devices
+app.get('/api/admin/devices', async (req, res) => {
+  try {
+    const devices = await UserDevice.find({}).sort({ updatedAt: -1 });
+    res.json(devices);
+  } catch (err) {
+    console.error('Get admin devices error:', err);
+    res.status(500).json({ error: "Qurilmalarni yuklashda xatolik" });
+  }
+});
+
+// Admin endpoint to update device action (logout/block/unblock)
+app.post('/api/admin/devices/action', async (req, res) => {
+  try {
+    const { phone_number, deviceId, action } = req.body;
+    if (!phone_number || !deviceId || !action) {
+      return res.status(400).json({ error: "phone_number, deviceId va action talab etiladi" });
+    }
+
+    const cleanPhone = normalizePhone(phone_number);
+    const device = await UserDevice.findOne({ phone_number: cleanPhone, deviceId });
+    if (!device) {
+      return res.status(404).json({ error: "Qurilma topilmadi" });
+    }
+
+    if (action === 'logout') {
+      device.is_logged_out = true;
+    } else if (action === 'block') {
+      device.is_blocked = true;
+    } else if (action === 'unblock') {
+      device.is_blocked = false;
+      device.is_logged_out = false;
+    } else if (action === 'reset_logout') {
+      device.is_logged_out = false;
+    }
+
+    await device.save();
+    res.json({ success: true, device });
+  } catch (err) {
+    console.error('Device action error:', err);
+    res.status(500).json({ error: "Qurilma amalini bajarishda xatolik" });
+  }
+});
+
+// Admin ping endpoint to report online status
+app.post('/api/admin/ping', (req, res) => {
+  last_admin_ping = Date.now();
+  res.json({ success: true });
+});
+
+// Admin typing endpoint to report operator typing status
+app.post('/api/admin/typing', (req, res) => {
+  const { phone_number, typing } = req.body;
+  if (phone_number) {
+    const cleanPhone = normalizePhone(phone_number);
+    operator_typing_states[cleanPhone] = !!typing;
+  }
+  res.json({ success: true });
+});
+
+// Admin endpoint to fetch support messages
+app.get('/api/admin/messages', async (req, res) => {
+  try {
+    const messages = await Message.find({
+      $or: [
+        { senderPhone: 'support' },
+        { receiverPhone: 'support' }
+      ]
+    }).sort({ createdAt: -1 });
+    res.json(messages);
+  } catch (err) {
+    console.error('Get admin messages error:', err);
+    res.status(500).json({ error: "Xabarlarni yuklashda xatolik" });
+  }
+});
+
+
 // Soft Delete Cargo
 app.delete('/api/cargoes/:id', async (req, res) => {
   try {
@@ -662,6 +872,18 @@ app.delete('/api/cargoes/:id', async (req, res) => {
   } catch (err) {
     console.error('Delete cargo error:', err);
     res.status(500).json({ error: "Yukni o'chirishda xatolik" });
+  }
+});
+
+// Hard Delete / Purge Cargo
+app.delete('/api/cargoes/:id/purge', async (req, res) => {
+  try {
+    const cargo = await Cargo.findByIdAndDelete(req.params.id);
+    if (!cargo) return res.status(404).json({ error: "Yuk topilmadi" });
+    res.json({ success: true, message: "Yuk butunlay o'chirildi" });
+  } catch (err) {
+    console.error('Purge cargo error:', err);
+    res.status(500).json({ error: "Yukni butunlay o'chirishda xatolik" });
   }
 });
 
