@@ -62,7 +62,7 @@ def sync_mongodb_data():
             django_user_model.objects.filter(is_superuser=False).exclude(phone_number__in=active_phones).update(is_deleted=True)
 
         # 2. Sync Cargoes from MongoDB via Node Server
-        cargo_response = requests.get('http://127.0.0.1:3000/api/cargoes', timeout=10)
+        cargo_response = requests.get('http://127.0.0.1:3000/api/cargoes?all=true', timeout=10)
         if cargo_response.status_code == 200:
             mongo_cargoes = cargo_response.json()
             active_cargo_ids = set()
@@ -72,7 +72,8 @@ def sync_mongodb_data():
                     continue
                 
                 mongodb_id = mc.get('_id')
-                if mongodb_id:
+                # If cargo is deleted in MongoDB, do not add it to active_cargo_ids
+                if mongodb_id and not mc.get('is_deleted', False):
                     active_cargo_ids.add(mongodb_id)
 
                 import json
@@ -103,7 +104,7 @@ def sync_mongodb_data():
                     cargo.driver_car_type = mc.get('driver_car_type')
                     cargo.recipient_phone = mc.get('recipient_phone')
                     cargo.images = images_json
-                    cargo.is_deleted = False
+                    cargo.is_deleted = mc.get('is_deleted', False)
                     cargo.save()
                 else:
                     Cargo.objects.create(
@@ -225,6 +226,21 @@ class CargoAdmin(admin.ModelAdmin):
     
     def get_queryset(self, request):
         return super().get_queryset(request).filter(is_deleted=False)
+
+    def delete_model(self, request, obj):
+        # Soft delete in Node.js
+        if obj.mongodb_id:
+            try:
+                requests.delete(f'http://127.0.0.1:3000/api/cargoes/{obj.mongodb_id}', timeout=5)
+            except Exception:
+                pass
+        obj.is_deleted = True
+        obj.save()
+
+    def delete_queryset(self, request, queryset):
+        for obj in queryset:
+            self.delete_model(request, obj)
+            
     list_filter = ('status', 'created_at')
     search_fields = ('from_city', 'to_city', 'cargo_type', 'client_name', 'driver_name')
     fields = ('cargo_type', 'from_city', 'to_city', 'cargo_weight', 'proposed_price', 'status', 

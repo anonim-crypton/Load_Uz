@@ -6,7 +6,7 @@ const path = require('path');
 const cloudinary = require('cloudinary').v2;
 
 cloudinary.config({
-  cloud_name: 'mediaflows_8cf6b593-b61f-4be5-819f-29570ee735ab',
+  cloud_name: 'dnyohpsic',
   api_key: '953343216725391',
   api_secret: 'iF4hHlfBaYj-3Ntk34ke0iK0ScI'
 });
@@ -84,7 +84,8 @@ const CargoSchema = new mongoose.Schema({
   images: { type: [String], default: [] },
   review_rating: { type: Number, default: null },
   review_text: { type: String, default: null },
-  review_is_anonymous: { type: Boolean, default: false }
+  review_is_anonymous: { type: Boolean, default: false },
+  is_deleted: { type: Boolean, default: false }
 }, { timestamps: true });
 
 
@@ -432,14 +433,15 @@ app.post('/api/cargoes', async (req, res) => {
   }
 });
 
-// Get Cargoes (with optional filters: status, client_phone, driver_phone)
+// Get Cargoes (with optional filters: status, client_phone, driver_phone, all)
 app.get('/api/cargoes', async (req, res) => {
   try {
-    const { status, client_phone, driver_phone } = req.query;
+    const { status, client_phone, driver_phone, all } = req.query;
     const filter = {};
     if (status) filter.status = status;
     if (client_phone) filter.client_phone = client_phone;
     if (driver_phone) filter.driver_phone = driver_phone;
+    if (all !== 'true') filter.is_deleted = false;
 
     const cargoes = await Cargo.find(filter).sort({ createdAt: -1 });
 
@@ -624,6 +626,22 @@ app.put('/api/messages/read', async (req, res) => {
   }
 });
 
+
+// Soft Delete Cargo
+app.delete('/api/cargoes/:id', async (req, res) => {
+  try {
+    const cargo = await Cargo.findByIdAndUpdate(
+      req.params.id,
+      { is_deleted: true },
+      { new: true }
+    );
+    if (!cargo) return res.status(404).json({ error: "Yuk topilmadi" });
+    res.json({ success: true, message: "Yuk muvaffaqiyatli o'chirildi" });
+  } catch (err) {
+    console.error('Delete cargo error:', err);
+    res.status(500).json({ error: "Yukni o'chirishda xatolik" });
+  }
+});
 
 // Start Server
 const PORT = process.env.PORT || 3000;
