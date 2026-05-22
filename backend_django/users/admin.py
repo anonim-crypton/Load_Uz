@@ -165,7 +165,7 @@ class UserAdmin(admin.ModelAdmin):
 
     def get_queryset(self, request):
         qs = super().get_queryset(request).filter(is_deleted=False)
-        day = request.GET.get('day')
+        day = request.GET.get('reg_day')
         if day and day != 'All':
             try:
                 import pytz
@@ -202,7 +202,7 @@ class UserAdmin(admin.ModelAdmin):
                         day_counts[day_str] += 1
                         
             extra_context['day_counts'] = day_counts
-            extra_context['active_day'] = request.GET.get('day', 'All')
+            extra_context['active_day'] = request.GET.get('reg_day', 'All')
         except Exception as e:
             extra_context['day_counts'] = {'All': 0, '0': 0, '1': 0, '2': 0, '3': 0, '4': 0, '5': 0, '6': 0}
             extra_context['active_day'] = 'All'
@@ -540,6 +540,7 @@ admin.site.index = custom_admin_index
 
 @admin.register(DeletedUser)
 class DeletedUserAdmin(admin.ModelAdmin):
+    change_list_template = "admin/users/deleteduser/change_list.html"
     list_display = ('get_full_name', 'phone_number', 'is_active', 'registration_locked', 'date_joined')
     list_filter = ('is_active', 'registration_locked', 'is_staff', 'date_joined')
     search_fields = ('first_name', 'last_name', 'phone_number')
@@ -557,9 +558,10 @@ class DeletedUserAdmin(admin.ModelAdmin):
 
 @admin.register(DeletedCargo)
 class DeletedCargoAdmin(admin.ModelAdmin):
+    change_list_template = "admin/users/deletedcargo/change_list.html"
     list_display = ('cargo_type', 'from_city', 'to_city', 'proposed_price', 'status', 'client_name', 'driver_name', 'created_at')
     list_filter = ('status', 'created_at')
-    search_fields = ('from_city', 'to_city', 'cargo_type', 'client_name', 'driver_name')
+    search_fields = ('cargo_type', 'client_name', 'client_phone', 'from_city', 'to_city')
     readonly_fields = ('cargo_images_preview',)
     fields = ('cargo_type', 'from_city', 'to_city', 'cargo_weight', 'proposed_price', 'status', 
               'client_name', 'client_phone', 'recipient_phone', 'driver_name', 'driver_phone', 

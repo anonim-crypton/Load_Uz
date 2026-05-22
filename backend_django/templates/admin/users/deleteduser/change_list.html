@@ -1,0 +1,222 @@
+{% extends "admin/base_site.html" %}
+{% load i18n admin_urls static admin_list %}
+
+{% block extrastyle %}
+  {{ block.super }}
+  <style>
+    /* Hide native elements */
+    #changelist-filter, .object-tools, #content-title, .content > h1, #changelist-search, #nav-sidebar, .breadcrumbs, #header {
+      display: none !important;
+    }
+    #changelist { display: block !important; width: 100% !important; background: transparent; border: none; box-shadow: none; }
+    #changelist form { display: none !important; }
+    #content-main { width: 100% !important; max-width: 100% !important; }
+    #content { padding-left: 0 !important; }
+
+    /* Uiverse Button CSS */
+    .cssbuttons-io-button {
+      background: #a370f0;
+      color: white;
+      font-family: inherit;
+      padding: 0.35em;
+      padding-left: 1.2em;
+      font-size: 17px;
+      font-weight: 500;
+      border-radius: 0.9em;
+      border: none;
+      letter-spacing: 0.05em;
+      display: flex;
+      align-items: center;
+      box-shadow: inset 0 0 1.6em -0.6em #714da6;
+      overflow: hidden;
+      position: relative;
+      height: 2.8em;
+      padding-right: 3.3em;
+      cursor: pointer;
+    }
+
+    .cssbuttons-io-button .icon {
+      background: white;
+      margin-left: 1em;
+      position: absolute;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 2.2em;
+      width: 2.2em;
+      border-radius: 0.7em;
+      box-shadow: 0.1em 0.1em 0.6em 0.2em #7b52b9;
+      right: 0.3em;
+      transition: all 0.3s;
+    }
+
+    .cssbuttons-io-button:hover .icon {
+      width: calc(100% - 0.6em);
+    }
+
+    .cssbuttons-io-button .icon svg {
+      width: 1.1em;
+      transition: transform 0.3s;
+      color: #7b52b9;
+    }
+
+    .cssbuttons-io-button:hover .icon svg {
+      transform: translateX(0.1em);
+    }
+
+    .cssbuttons-io-button:active .icon {
+      transform: scale(0.95);
+    }
+    
+    /* Search Input Hover Width effect */
+    .search-input-wrapper input {
+      width: 280px;
+    }
+    .search-input-wrapper input:focus {
+      width: 380px;
+    }
+  </style>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            'inter': ['Inter', 'sans-serif'],
+            'outfit': ['Outfit', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              50: '#f5f3ff',
+              100: '#ede9fe',
+              200: '#ddd6fe',
+              300: '#c4b5fd',
+              400: '#a78bfa',
+              500: '#8b5cf6',
+              600: '#7c3aed',
+              700: '#6d28d9',
+              800: '#5b21b6',
+              900: '#4c1d95',
+            }
+          }
+        }
+      }
+    }
+  </script>
+{% endblock %}
+
+{% block content %}
+<div class="space-y-6 font-sans select-none max-w-6xl mx-auto pb-20">
+  
+  <!-- PAGE HEADER TITLE -->
+  <div class="flex items-center justify-between">
+    <div>
+      <h2 class="text-2xl font-extrabold font-outfit text-brand-900">O'chirilgan Foydalanuvchilar</h2>
+      <p class="text-xs text-[#8e8e93] font-semibold mt-1">Tizimdan olib tashlangan barcha foydalanuvchilar</p>
+    </div>
+  </div>
+
+  <!-- SEARCH INPUT -->
+  <form id="custom-search-form" method="GET" action="" class="flex items-center gap-4">
+    <div class="relative search-input-wrapper">
+      <input
+        placeholder="Ism, Familiya yoki Telefon..."
+        class="input shadow-lg focus:border-2 border-gray-300 px-5 py-3 rounded-xl transition-all outline-none text-[#1c1c1e] text-sm font-medium"
+        name="q"
+        type="search"
+        value="{{ search_q|default_if_none:'' }}"
+      />
+      <svg
+        class="w-6 h-6 absolute top-3 right-3 text-gray-500 pointer-events-none"
+        stroke="currentColor"
+        stroke-width="1.5"
+        viewBox="0 0 24 24"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+      >
+        <path
+          d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z"
+          stroke-linejoin="round"
+          stroke-linecap="round"
+        ></path>
+      </svg>
+    </div>
+    
+    <button type="submit" class="cssbuttons-io-button shadow-lg">
+      Search
+      <div class="icon">
+        <svg
+          height="24"
+          width="24"
+          viewBox="0 0 24 24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path d="M0 0h24v24H0z" fill="none"></path>
+          <path
+            d="M16.172 11l-5.364-5.364 1.414-1.414L20 12l-7.778 7.778-1.414-1.414L16.172 13H4v-2z"
+            fill="currentColor"
+          ></path>
+        </svg>
+      </div>
+    </button>
+  </form>
+
+  <!-- USERS LIST -->
+  <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mt-6">
+    {% for user in cl.result_list %}
+      <div class="bg-white rounded-3xl p-5 border border-[#f2f2f7] shadow-sm flex flex-col justify-between h-full relative opacity-80 hover:opacity-100 transition-opacity">
+        <div class="absolute top-4 right-4 bg-red-100 text-red-600 px-3 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider">
+          O'chirilgan
+        </div>
+        
+        <div>
+          <!-- Header (ID + Image + Name) -->
+          <div class="flex items-start gap-4 mb-4">
+            <div class="w-14 h-14 rounded-2xl bg-brand-100 flex-shrink-0 flex items-center justify-center overflow-hidden">
+              {% if user.myid_photo %}
+                <img src="{{ user.myid_photo.url }}" class="w-full h-full object-cover" />
+              {% else %}
+                <svg class="w-7 h-7 text-brand-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg>
+              {% endif %}
+            </div>
+            <div>
+              <div class="flex items-center gap-2">
+                <h3 class="text-base font-extrabold text-[#1c1c1e] font-outfit truncate pr-16">{{ user.first_name }} {{ user.last_name }}</h3>
+              </div>
+              <p class="text-[11px] font-bold text-[#8e8e93] mt-0.5">{{ user.phone_number }}</p>
+            </div>
+          </div>
+          
+          <!-- Details Grid -->
+          <div class="grid grid-cols-2 gap-3 p-3 bg-[#fafafc] rounded-2xl">
+            <div>
+              <p class="text-[10px] text-[#aeaeb2] font-semibold uppercase tracking-wider mb-0.5">Pasport</p>
+              <p class="text-xs font-bold text-[#3a3a3c]">{% if user.passport_number %}{{ user.passport_number }}{% else %}—{% endif %}</p>
+            </div>
+            <div>
+              <p class="text-[10px] text-[#aeaeb2] font-semibold uppercase tracking-wider mb-0.5">Tug'ilgan Yil</p>
+              <p class="text-xs font-bold text-[#3a3a3c]">{% if user.birth_date %}{{ user.birth_date }}{% else %}—{% endif %}</p>
+            </div>
+            <div class="col-span-2">
+              <p class="text-[10px] text-[#aeaeb2] font-semibold uppercase tracking-wider mb-0.5">Ro'yxatdan O'tgan</p>
+              <p class="text-xs font-bold text-[#3a3a3c]">{{ user.date_joined|date:"d M Y, H:i" }}</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+
+  {% if not cl.result_list %}
+  <div class="flex flex-col items-center justify-center py-20">
+    <div class="w-20 h-20 bg-[#f2f2f7] rounded-full flex items-center justify-center mb-4">
+      <svg class="w-10 h-10 text-[#aeaeb2]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+    </div>
+    <h3 class="text-lg font-bold text-[#3a3a3c]">Hali o'chirilgan foydalanuvchilar mavjud emas</h3>
+    <p class="text-sm text-[#8e8e93] mt-1 text-center max-w-xs">Tizimda hozircha bironta ham foydalanuvchi o'chirilmagan.</p>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

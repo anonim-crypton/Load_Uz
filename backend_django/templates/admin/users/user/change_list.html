@@ -163,7 +163,7 @@
     </div>
   </div>
 
-  <!-- SEARCH INPUT -->
+    <!-- SEARCH INPUT -->
   <form id="custom-search-form" method="GET" action="" class="flex items-center gap-4">
     <div class="relative search-input-wrapper">
       <input
@@ -207,13 +207,13 @@
       </div>
     </button>
     {% if active_day %}
-      <input type="hidden" name="day" value="{{ active_day }}">
+      <input type="hidden" name="reg_day" value="{{ active_day }}">
     {% endif %}
   </form>
 
   <!-- SLIDING PILL FILTER -->
-  <div class="w-full overflow-x-auto pb-2">
-    <div class="pill-container" id="pill-container">
+  <div class="w-full pb-2">
+    <div class="pill-container flex-wrap md:flex-nowrap" id="pill-container">
       <div class="pill-bg" id="pill-bg"></div>
       
       <button class="pill-btn {% if active_day == 'All' %}active{% endif %}" data-day="All" onclick="filterDay('All')">
@@ -310,7 +310,7 @@
     <div class="w-20 h-20 bg-[#f2f2f7] rounded-full flex items-center justify-center mb-4">
       <svg class="w-10 h-10 text-[#aeaeb2]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" /></svg>
     </div>
-    <h3 class="text-lg font-bold text-[#3a3a3c]">Foydalanuvchilar topilmadi</h3>
+    <h3 class="text-lg font-bold text-[#3a3a3c]">Hali Foydalanuvchilar mavjud emas</h3>
     <p class="text-sm text-[#8e8e93] mt-1 text-center max-w-xs">Qidiruv yoki tanlangan kun bo'yicha hech qanday natija yo'q.</p>
   </div>
   {% endif %}
@@ -320,7 +320,7 @@
   // Function to change the URL parameter and reload
   function filterDay(day) {
     const urlParams = new URLSearchParams(window.location.search);
-    urlParams.set('day', day);
+    urlParams.set('reg_day', day);
     window.location.search = urlParams.toString();
   }
 
@@ -358,16 +358,6 @@
     if (activeBtn) {
       updatePillPosition(activeBtn);
     }
-
-    // Optional hover animation (if you want the pill to follow mouse, but we just want click)
-    // buttons.forEach(btn => {
-    //   btn.addEventListener('mouseenter', function() {
-    //     updatePillPosition(this);
-    //   });
-    //   btn.addEventListener('mouseleave', function() {
-    //     if (activeBtn) updatePillPosition(activeBtn);
-    //   });
-    // });
   });
 </script>
 {% endblock %}

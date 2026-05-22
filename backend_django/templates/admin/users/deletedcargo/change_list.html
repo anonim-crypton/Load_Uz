@@ -1,0 +1,232 @@
+{% extends "admin/base_site.html" %}
+{% load i18n admin_urls static admin_list %}
+
+{% block extrastyle %}
+  {{ block.super }}
+  <style>
+    /* Hide native elements */
+    #changelist-filter, .object-tools, #content-title, .content > h1, #changelist-search, #nav-sidebar, .breadcrumbs, #header {
+      display: none !important;
+    }
+    #changelist { display: block !important; width: 100% !important; background: transparent; border: none; box-shadow: none; }
+    #changelist form { display: none !important; }
+    #content-main { width: 100% !important; max-width: 100% !important; }
+    #content { padding-left: 0 !important; }
+
+    /* Uiverse Button CSS */
+    .cssbuttons-io-button {
+      background: #a370f0;
+      color: white;
+      font-family: inherit;
+      padding: 0.35em;
+      padding-left: 1.2em;
+      font-size: 17px;
+      font-weight: 500;
+      border-radius: 0.9em;
+      border: none;
+      letter-spacing: 0.05em;
+      display: flex;
+      align-items: center;
+      box-shadow: inset 0 0 1.6em -0.6em #714da6;
+      overflow: hidden;
+      position: relative;
+      height: 2.8em;
+      padding-right: 3.3em;
+      cursor: pointer;
+    }
+
+    .cssbuttons-io-button .icon {
+      background: white;
+      margin-left: 1em;
+      position: absolute;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 2.2em;
+      width: 2.2em;
+      border-radius: 0.7em;
+      box-shadow: 0.1em 0.1em 0.6em 0.2em #7b52b9;
+      right: 0.3em;
+      transition: all 0.3s;
+    }
+
+    .cssbuttons-io-button:hover .icon {
+      width: calc(100% - 0.6em);
+    }
+
+    .cssbuttons-io-button .icon svg {
+      width: 1.1em;
+      transition: transform 0.3s;
+      color: #7b52b9;
+    }
+
+    .cssbuttons-io-button:hover .icon svg {
+      transform: translateX(0.1em);
+    }
+
+    .cssbuttons-io-button:active .icon {
+      transform: scale(0.95);
+    }
+    
+    /* Search Input Hover Width effect */
+    .search-input-wrapper input {
+      width: 280px;
+    }
+    .search-input-wrapper input:focus {
+      width: 380px;
+    }
+  </style>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            'inter': ['Inter', 'sans-serif'],
+            'outfit': ['Outfit', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              50: '#f5f3ff',
+              100: '#ede9fe',
+              200: '#ddd6fe',
+              300: '#c4b5fd',
+              400: '#a78bfa',
+              500: '#8b5cf6',
+              600: '#7c3aed',
+              700: '#6d28d9',
+              800: '#5b21b6',
+              900: '#4c1d95',
+            }
+          }
+        }
+      }
+    }
+  </script>
+{% endblock %}
+
+{% block content %}
+<div class="space-y-6 font-sans select-none max-w-6xl mx-auto pb-20">
+  
+  <!-- PAGE HEADER TITLE -->
+  <div class="flex items-center justify-between">
+    <div>
+      <h2 class="text-2xl font-extrabold font-outfit text-brand-900">O'chirilgan Yuklar</h2>
+      <p class="text-xs text-[#8e8e93] font-semibold mt-1">Tizimdan olib tashlangan barcha yuk buyurtmalari</p>
+    </div>
+  </div>
+
+  <!-- SEARCH INPUT -->
+  <form id="custom-search-form" method="GET" action="" class="flex items-center gap-4">
+    <div class="relative search-input-wrapper">
+      <input
+        placeholder="Yuk nomi, Mijoz ismi, Hudud..."
+        class="input shadow-lg focus:border-2 border-gray-300 px-5 py-3 rounded-xl transition-all outline-none text-[#1c1c1e] text-sm font-medium"
+        name="q"
+        type="search"
+        value="{{ search_q|default_if_none:'' }}"
+      />
+      <svg
+        class="w-6 h-6 absolute top-3 right-3 text-gray-500 pointer-events-none"
+        stroke="currentColor"
+        stroke-width="1.5"
+        viewBox="0 0 24 24"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+      >
+        <path
+          d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z"
+          stroke-linejoin="round"
+          stroke-linecap="round"
+        ></path>
+      </svg>
+    </div>
+    
+    <button type="submit" class="cssbuttons-io-button shadow-lg">
+      Search
+      <div class="icon">
+        <svg
+          height="24"
+          width="24"
+          viewBox="0 0 24 24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path d="M0 0h24v24H0z" fill="none"></path>
+          <path
+            d="M16.172 11l-5.364-5.364 1.414-1.414L20 12l-7.778 7.778-1.414-1.414L16.172 13H4v-2z"
+            fill="currentColor"
+          ></path>
+        </svg>
+      </div>
+    </button>
+  </form>
+
+  <!-- CARGOES LIST -->
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-6">
+    {% for cargo in cl.result_list %}
+      <div class="bg-white rounded-3xl p-5 border border-[#f2f2f7] shadow-sm flex flex-col justify-between h-full relative opacity-80 hover:opacity-100 transition-opacity">
+        <div class="absolute top-4 right-4 bg-red-100 text-red-600 px-3 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider">
+          O'chirilgan
+        </div>
+        
+        <div class="flex gap-4">
+          <!-- Image -->
+          <div class="w-24 h-24 rounded-2xl bg-[#f2f2f7] flex items-center justify-center overflow-hidden flex-shrink-0">
+            {% with imgs=cargo.get_images_list %}
+              {% if imgs and imgs.0 %}
+                <img src="{% if 'http' in imgs.0 %}{{ imgs.0 }}{% elif '/uploads/' in imgs.0 %}http://127.0.0.1:3000{{ imgs.0 }}{% elif 'data:image' in imgs.0 %}{{ imgs.0 }}{% else %}data:image/jpeg;base64,{{ imgs.0 }}{% endif %}" class="w-full h-full object-cover" />
+              {% else %}
+                <svg class="w-8 h-8 text-[#aeaeb2]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
+              {% endif %}
+            {% endwith %}
+          </div>
+          
+          <!-- Details -->
+          <div class="flex-grow">
+            <h3 class="text-lg font-bold text-[#1c1c1e] font-outfit truncate pr-20">{{ cargo.cargo_type }}</h3>
+            <div class="flex items-center gap-1.5 mt-2">
+              <span class="text-xs font-semibold text-[#8e8e93]">{{ cargo.from_city }}</span>
+              <svg class="w-4 h-4 text-brand-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 8l4 4m0 0l-4 4m4-4H3" /></svg>
+              <span class="text-xs font-semibold text-[#8e8e93]">{{ cargo.to_city }}</span>
+            </div>
+            
+            <div class="mt-4 flex gap-4">
+              <div>
+                <p class="text-[10px] text-[#aeaeb2] font-semibold uppercase tracking-wider mb-0.5">Narx</p>
+                <p class="text-xs font-bold text-green-600">{{ cargo.proposed_price }}</p>
+              </div>
+              <div>
+                <p class="text-[10px] text-[#aeaeb2] font-semibold uppercase tracking-wider mb-0.5">Og'irlik</p>
+                <p class="text-xs font-bold text-[#3a3a3c]">{{ cargo.cargo_weight }}</p>
+              </div>
+            </div>
+          </div>
+        </div>
+        
+        <div class="mt-5 p-3 bg-[#fafafc] rounded-2xl flex justify-between items-center">
+          <div>
+            <p class="text-[10px] text-[#aeaeb2] font-semibold uppercase tracking-wider mb-0.5">Yuk egasi</p>
+            <p class="text-xs font-bold text-[#3a3a3c]">{{ cargo.client_name }}</p>
+          </div>
+          <div class="text-right">
+            <p class="text-[10px] text-[#aeaeb2] font-semibold uppercase tracking-wider mb-0.5">Telefon</p>
+            <p class="text-xs font-bold text-[#3a3a3c]">{{ cargo.client_phone }}</p>
+          </div>
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+
+  {% if not cl.result_list %}
+  <div class="flex flex-col items-center justify-center py-20">
+    <div class="w-20 h-20 bg-[#f2f2f7] rounded-full flex items-center justify-center mb-4">
+      <svg class="w-10 h-10 text-[#aeaeb2]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+    </div>
+    <h3 class="text-lg font-bold text-[#3a3a3c]">Hali o'chirilgan yuklar mavjud emas</h3>
+    <p class="text-sm text-[#8e8e93] mt-1 text-center max-w-xs">Tizimda hozircha bironta ham yuk o'chirilmagan.</p>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
