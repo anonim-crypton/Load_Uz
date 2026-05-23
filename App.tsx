@@ -158,6 +158,7 @@ function AppContent() {
 
   const handlePhoneNext = (phone: string) => {
     setPhoneNumber(phone);
+    AsyncStorage.setItem('last_logged_in_phone', phone).catch(console.warn);
     setGeneratedOtpCode('123456');
     console.log('TEST OTP CODE: 123456');
     navigateWithLoading('otp', 0);
@@ -327,6 +328,7 @@ function AppContent() {
             setUserData(parsed);
             if (parsed.phoneNumber) {
               setPhoneNumber(parsed.phoneNumber);
+              AsyncStorage.setItem('last_logged_in_phone', parsed.phoneNumber).catch(console.warn);
             }
             navigateWithLoading('main');
           } else {
