@@ -65,17 +65,18 @@ const UserSchema = new mongoose.Schema({
   last_seen: { type: Date, default: Date.now }
 }, { timestamps: true });
 
-UserSchema.pre('save', function(next) {
-  var doc = this;
-  if (doc.isNew && doc.role === 'user') {
-    Counter.findByIdAndUpdate({_id: 'userid'}, {$inc: { seq: 1 }}, {new: true, upsert: true})
-      .then(counter => {
-        doc.short_id = counter.seq.toString().padStart(2, '0');
-        next();
-      })
-      .catch(err => next(err));
-  } else {
-    next();
+UserSchema.pre('save', async function() {
+  if (this.isNew && this.role === 'user') {
+    try {
+      const counter = await Counter.findByIdAndUpdate(
+        {_id: 'userid'}, 
+        {$inc: { seq: 1 }}, 
+        {new: true, upsert: true}
+      );
+      this.short_id = counter.seq.toString().padStart(2, '0');
+    } catch (err) {
+      console.error('Error generating short_id:', err);
+    }
   }
 });
 
