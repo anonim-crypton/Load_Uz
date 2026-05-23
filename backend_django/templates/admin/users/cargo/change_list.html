@@ -187,10 +187,10 @@
           <!-- Cargo Image Column -->
           <div class="col-span-1 flex items-center justify-center shrink-0">
             <div class="w-10 h-10 rounded-xl bg-brand-50 border border-[#e5e5ea] flex items-center justify-center font-bold overflow-hidden">
-              {% with images=cargo.get_images_list %}
+              {% with images=cargo.get_images_urls %}
                 {% if images %}
                   {% with img=images|first %}
-                    <img src="{% if 'data:image' in img %}{{ img }}{% else %}data:image/jpeg;base64,{{ img }}{% endif %}" class="w-10 h-10 object-cover" />
+                    <img src="{{ img }}" class="w-10 h-10 object-cover" />
                   {% endwith %}
                 {% else %}
                   <span class="text-[9px] text-[#8e8e93] font-black uppercase">Yo'q</span>
@@ -359,7 +359,7 @@
           </div>
 
           <!-- Image Gallery Row -->
-          {% with images=cargo.get_images_list %}
+          {% with images=cargo.get_images_urls %}
             {% if images %}
               <div class="bg-white p-5 rounded-2xl border border-[#e5e5ea]/80 shadow-sm space-y-3">
                 <h4 class="text-xs font-black uppercase tracking-widest text-[#8e8e93] border-b border-[#f2f2f7] pb-2">
@@ -367,8 +367,8 @@
                 </h4>
                 <div class="flex gap-4 overflow-x-auto py-2">
                   {% for img in images %}
-                    <a href="{% if 'data:image' in img %}{{ img }}{% else %}data:image/jpeg;base64,{{ img }}{% endif %}" target="_blank" class="block shrink-0 border border-[#e5e5ea] rounded-xl overflow-hidden hover:opacity-90 transition-opacity">
-                      <img src="{% if 'data:image' in img %}{{ img }}{% else %}data:image/jpeg;base64,{{ img }}{% endif %}" class="w-32 h-32 object-cover" />
+                    <a href="{{ img }}" target="_blank" class="block shrink-0 border border-[#e5e5ea] rounded-xl overflow-hidden hover:opacity-90 transition-opacity">
+                      <img src="{{ img }}" class="w-32 h-32 object-cover" />
                     </a>
                   {% endfor %}
                 </div>

@@ -8,7 +8,11 @@ class User(AbstractUser):
     """
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     short_id = models.CharField(max_length=10, null=True, blank=True, verbose_name="ID raqam")
-    phone_number = models.CharField(max_length=15, unique=True)
+    phone_number = models.CharField(max_length=15, verbose_name="Telefon raqam")
+    role = models.CharField(max_length=10, default='user', verbose_name="Rol")
+    car_number = models.CharField(max_length=20, null=True, blank=True, verbose_name="Mashina raqami")
+    car_owner_name = models.CharField(max_length=100, null=True, blank=True, verbose_name="Mashina egasi")
+    car_owner_phone = models.CharField(max_length=15, null=True, blank=True, verbose_name="Mashina egasi tel")
     passport_number = models.CharField(max_length=20, null=True, blank=True, verbose_name="Pasport raqami")
     birth_date = models.CharField(max_length=20, null=True, blank=True, verbose_name="Tug'ilgan yili")
     registration_locked = models.BooleanField(default=False, help_text="Admin tomonidan ro'yxatdan o'tishni qulflash")
@@ -29,10 +33,15 @@ class UserDevice(models.Model):
     Model for tracking user devices and logins
     """
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='devices')
+    mongodb_id = models.CharField(max_length=50, null=True, blank=True, unique=True, verbose_name="MongoDB ID")
+    device_id = models.CharField(max_length=255, default='', blank=True, verbose_name="Qurilma ID")
     device_name = models.CharField(max_length=255)
     os_version = models.CharField(max_length=100)
-    ip_address = models.GenericIPAddressField()
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    location = models.CharField(max_length=255, default='', blank=True, verbose_name="Joylashuv")
     last_login = models.DateTimeField(auto_now=True)
+    is_blocked = models.BooleanField(default=False, verbose_name="Bloklangan")
+    is_logged_out = models.BooleanField(default=False, verbose_name="Tizimdan chiqarilgan")
     
     class Meta:
         verbose_name = "Qurilma"
@@ -108,6 +117,20 @@ class Cargo(models.Model):
                 return []
         return []
 
+    def get_images_urls(self):
+        images = self.get_images_list()
+        urls = []
+        for img in images:
+            if img.startswith('http'):
+                urls.append(img)
+            elif img.startswith('/uploads/'):
+                urls.append(f"http://127.0.0.1:3000{img}")
+            elif img.startswith('data:image'):
+                urls.append(img)
+            else:
+                urls.append(f'data:image/jpeg;base64,{img}')
+        return urls
+
     class Meta:
         verbose_name = "Yuk buyurtmasi"
         verbose_name_plural = "Yuk buyurtmalari"
@@ -120,6 +143,7 @@ class Message(models.Model):
     """
     Model for Chat Messages between users
     """
+    mongodb_id = models.CharField(max_length=50, null=True, blank=True, unique=True, verbose_name="MongoDB ID")
     chat_id = models.CharField(max_length=50)
     sender_phone = models.CharField(max_length=15)
     sender_name = models.CharField(max_length=100)
@@ -127,6 +151,7 @@ class Message(models.Model):
     receiver_name = models.CharField(max_length=100)
     text = models.TextField(blank=True, default='')
     unread = models.BooleanField(default=True)
+    language = models.CharField(max_length=10, blank=True, default='', verbose_name="Tanlangan til")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -150,4 +175,11 @@ class DeletedCargo(Cargo):
         proxy = True
         verbose_name = "O'chirilgan Yuk buyurtmasi"
         verbose_name_plural = "O'chirilgan Yuk buyurtmalari"
+
+
+class Driver(User):
+    class Meta:
+        proxy = True
+        verbose_name = "Haydovchi"
+        verbose_name_plural = "Haydovchilar"
 

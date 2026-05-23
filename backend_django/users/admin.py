@@ -30,23 +30,29 @@ def sync_mongodb_data():
         user_response = requests.get('http://127.0.0.1:3000/api/admin/users', timeout=2)
         if user_response.status_code == 200:
             mongo_users = user_response.json()
-            active_phones = set()
+            active_usernames = set()
             for mu in mongo_users:
-                phone = mu.get('phone_number')
-                if not phone:
+                phone_raw = mu.get('phone_number')
+                if not phone_raw:
                     continue
-                active_phones.add(phone)
+                phone = normalize_phone(phone_raw)
                 role = mu.get('role', 'user')
                 is_driver = (role == 'driver')
+                username = f"{phone}_{role}"
+                active_usernames.add(username)
 
                 # Handle username and check if user already exists
                 defaults = {
-                    'username': phone,
+                    'phone_number': phone,
+                    'role': role,
                     'first_name': mu.get('first_name', ''),
                     'last_name': mu.get('last_name', ''),
                     'short_id': mu.get('short_id', ''),
                     'passport_number': mu.get('passport_number', ''),
                     'birth_date': mu.get('birth_date', ''),
+                    'car_number': mu.get('car_number', ''),
+                    'car_owner_name': mu.get('car_owner_name', ''),
+                    'car_owner_phone': mu.get('car_owner_phone', ''),
                     'is_staff': is_driver,
                     'is_active': True,
                     'is_deleted': False
@@ -66,15 +72,20 @@ def sync_mongodb_data():
                         pass
 
                 user, created = django_user_model.objects.get_or_create(
-                    phone_number=phone,
+                    username=username,
                     defaults=defaults
                 )
                 if not created:
+                    user.phone_number = phone
+                    user.role = role
                     user.first_name = mu.get('first_name', '')
                     user.last_name = mu.get('last_name', '')
                     user.short_id = mu.get('short_id', '')
                     user.passport_number = mu.get('passport_number', '')
                     user.birth_date = mu.get('birth_date', '')
+                    user.car_number = mu.get('car_number', '')
+                    user.car_owner_name = mu.get('car_owner_name', '')
+                    user.car_owner_phone = mu.get('car_owner_phone', '')
                     user.is_staff = is_driver
                     user.is_deleted = False
                     if 'date_joined' in defaults:
@@ -82,7 +93,7 @@ def sync_mongodb_data():
                     user.save()
 
             # Mark SQLite users not in MongoDB as deleted (except superusers)
-            django_user_model.objects.filter(is_superuser=False).exclude(phone_number__in=active_phones).update(is_deleted=True)
+            django_user_model.objects.filter(is_superuser=False).exclude(username__in=active_usernames).update(is_deleted=True)
 
         # 2. Sync Cargoes from MongoDB via Node Server
         cargo_response = requests.get('http://127.0.0.1:3000/api/cargoes?all=true', timeout=10)
@@ -164,7 +175,8 @@ class UserAdmin(admin.ModelAdmin):
     actions = ['block_selected_users', 'unblock_selected_users', 'send_sms_campaign']
 
     def get_queryset(self, request):
-        qs = super().get_queryset(request).filter(is_deleted=False)
+        from django.db.models import Q
+        qs = super().get_queryset(request).filter(is_deleted=False, is_staff=False, is_superuser=False).filter(Q(role='user') | Q(is_superuser=True))
         day = request.GET.get('reg_day')
         if day and day != 'All':
             try:
@@ -591,5 +603,23 @@ class DeletedCargoAdmin(admin.ModelAdmin):
 
     def has_add_permission(self, request):
         return False
+
+from .models import Driver
+
+@admin.register(Driver)
+class DriverAdmin(admin.ModelAdmin):
+    list_display = ('phone_number', 'first_name', 'last_name', 'car_number', 'car_owner_name', 'date_joined')
+    search_fields = ('phone_number', 'first_name', 'last_name', 'car_number')
+    readonly_fields = ('phone_number', 'first_name', 'last_name', 'car_number', 'car_owner_name', 'car_owner_phone', 'passport_number', 'birth_date', 'date_joined')
+    
+    def get_queryset(self, request):
+        return super().get_queryset(request).filter(is_deleted=False, role='driver')
+    
+    def has_add_permission(self, request):
+        return False
+
+    def changelist_view(self, request, extra_context=None):
+        sync_mongodb_data()
+        return super().changelist_view(request, extra_context)
 
 
