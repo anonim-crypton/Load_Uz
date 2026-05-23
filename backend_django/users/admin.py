@@ -132,6 +132,7 @@ def sync_mongodb_data():
                             'location': md.get('location', ''),
                             'is_blocked': md.get('is_blocked', False),
                             'is_logged_out': md.get('is_logged_out', False),
+                            'is_frozen': md.get('is_frozen', False),
                         }
                     )
                     if dt:
@@ -208,6 +209,46 @@ def sync_mongodb_data():
 
             # Mark SQLite cargoes not in MongoDB as deleted
             Cargo.objects.filter(mongodb_id__isnull=False).exclude(mongodb_id__in=active_cargo_ids).update(is_deleted=True)
+
+        # 3. Sync Messages from MongoDB via Node Server
+        msg_response = requests.get('http://127.0.0.1:3000/api/admin/messages', timeout=10)
+        if msg_response.status_code == 200:
+            mongo_msgs = msg_response.json()
+            from .models import Message
+            from django.utils.dateparse import parse_datetime
+            from django.utils.timezone import make_aware, is_naive
+            
+            for mm in mongo_msgs:
+                mongo_id = mm.get('_id')
+                if not mongo_id:
+                    continue
+                
+                dt = None
+                if mm.get('createdAt'):
+                    try:
+                        dt = parse_datetime(mm.get('createdAt'))
+                        if dt and is_naive(dt):
+                            dt = make_aware(dt)
+                    except Exception:
+                        pass
+                
+                msg, created = Message.objects.update_or_create(
+                    mongodb_id=mongo_id,
+                    defaults={
+                        'chat_id': mm.get('chatId', ''),
+                        'sender_phone': mm.get('senderPhone', ''),
+                        'sender_name': mm.get('senderName', ''),
+                        'receiver_phone': mm.get('receiverPhone', ''),
+                        'receiver_name': mm.get('receiverName', ''),
+                        'text': mm.get('text', ''),
+                        'unread': mm.get('unread', True),
+                        'language': mm.get('language', ''),
+                    }
+                )
+                if created and dt:
+                    msg.created_at = dt
+                    msg.save()
+
     except Exception as e:
         # Prevent any exceptions from crashing the admin panel
         pass

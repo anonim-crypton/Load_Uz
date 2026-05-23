@@ -149,6 +149,7 @@ const UserDeviceSchema = new mongoose.Schema({
   location: { type: String, default: '' },
   is_blocked: { type: Boolean, default: false },
   is_logged_out: { type: Boolean, default: false },
+  is_frozen: { type: Boolean, default: false },
   last_login: { type: Date, default: Date.now }
 }, { timestamps: true });
 
@@ -664,6 +665,17 @@ app.get('/api/messages/:phone', async (req, res) => {
   }
 });
 
+// Admin endpoint to get all messages for sync
+app.get('/api/admin/messages', async (req, res) => {
+  try {
+    const messages = await Message.find({}).sort({ createdAt: -1 });
+    res.json(messages);
+  } catch (err) {
+    console.error('Get admin messages error:', err);
+    res.status(500).json({ error: "Xabarlarni yuklashda xatolik" });
+  }
+});
+
 // Mark all messages in a chat room as read
 app.put('/api/messages/read', async (req, res) => {
   try {
@@ -724,6 +736,7 @@ app.post('/api/devices/check-status', async (req, res) => {
     const clientIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '';
     let is_blocked = false;
     let is_logged_out = false;
+    let is_frozen = false;
 
     if (phone_number && phone_number.toLowerCase() !== 'support') {
       const cleanPhone = normalizePhone(phone_number);
@@ -735,6 +748,7 @@ app.post('/api/devices/check-status', async (req, res) => {
         return res.json({
           is_blocked: false,
           is_logged_out: true,
+          is_frozen: false,
           is_operator_online: (Date.now() - last_admin_ping) < 10000,
           is_operator_typing: cleanPhone ? (operator_typing_states[cleanPhone] || false) : false
         });
@@ -765,6 +779,7 @@ app.post('/api/devices/check-status', async (req, res) => {
 
       is_blocked = device.is_blocked;
       is_logged_out = device.is_logged_out;
+      is_frozen = device.is_frozen;
     }
 
     const cleanPhoneKey = phone_number ? normalizePhone(phone_number) : '';
@@ -774,12 +789,13 @@ app.post('/api/devices/check-status', async (req, res) => {
     res.json({
       is_blocked,
       is_logged_out,
+      is_frozen,
       is_operator_online,
       is_operator_typing
     });
   } catch (err) {
-    console.error('Check status error:', err);
-    res.status(500).json({ error: "Statusni tekshirishda xatolik" });
+    console.error('Device check-status error:', err);
+    res.status(500).json({ error: "Holatni tekshirishda xatolik" });
   }
 });
 
@@ -794,7 +810,7 @@ app.get('/api/admin/devices', async (req, res) => {
   }
 });
 
-// Admin endpoint to update device action (logout/block/unblock)
+// Admin endpoint to update device action (logout/block/unblock/freeze/unfreeze)
 app.post('/api/admin/devices/action', async (req, res) => {
   try {
     const { phone_number, deviceId, action } = req.body;
@@ -817,6 +833,10 @@ app.post('/api/admin/devices/action', async (req, res) => {
       device.is_logged_out = false;
     } else if (action === 'reset_logout') {
       device.is_logged_out = false;
+    } else if (action === 'freeze') {
+      device.is_frozen = true;
+    } else if (action === 'unfreeze') {
+      device.is_frozen = false;
     }
 
     await device.save();

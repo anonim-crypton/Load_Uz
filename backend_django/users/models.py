@@ -42,6 +42,7 @@ class UserDevice(models.Model):
     last_login = models.DateTimeField(auto_now=True)
     is_blocked = models.BooleanField(default=False, verbose_name="Bloklangan")
     is_logged_out = models.BooleanField(default=False, verbose_name="Tizimdan chiqarilgan")
+    is_frozen = models.BooleanField(default=False, verbose_name="Muzlatilgan")
     
     class Meta:
         verbose_name = "Qurilma"
