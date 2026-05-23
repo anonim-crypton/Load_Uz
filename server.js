@@ -262,37 +262,27 @@ app.post('/api/login', async (req, res) => {
     const { phone_number, password, role } = req.body;
     const cleanPhone = normalizePhone(phone_number);
 
-    // Try exact phone + password match (role is flexible)
     const phoneVariants = [cleanPhone, '+' + cleanPhone, '998' + cleanPhone.slice(-9)];
 
+    // First, try to find the user with the EXACT role requested
     let user = await User.findOne({
       phone_number: { $in: phoneVariants },
-      password: password
+      password: password,
+      role: role
     });
 
     if (!user) {
-      // Try with just last 9 digits match
-      const last9 = cleanPhone.slice(-9);
-      user = await User.findOne({ password: password }).then(users => {
-        return null; // will check below
-      }).catch(() => null);
+      // Check if they exist under the other role to give a better error message
+      const otherRoleUser = await User.findOne({
+        phone_number: { $in: phoneVariants },
+        password: password
+      });
 
-      // Second attempt: search all users with that password, match phone suffix
-      const candidates = await User.find({ password: password });
-      user = candidates.find(u => {
-        const uPhone = normalizePhone(u.phone_number);
-        return uPhone.endsWith(last9) || uPhone === cleanPhone;
-      }) || null;
-    }
-
-    if (!user) {
-      return res.status(400).json({ error: "Telefon raqami yoki parol noto'g'ri" });
-    }
-
-    // If role specified and user has different role, update role in DB
-    if (role && user.role !== role) {
-      // Allow login but return user data as-is (don't force role change on login)
-      console.log(`User ${cleanPhone} logged in via ${role} button but has role ${user.role}`);
+      if (otherRoleUser) {
+        return res.status(400).json({ error: "Siz bu raqam orqali ushbu rolda ro'yxatdan o'tmagansiz" });
+      } else {
+        return res.status(400).json({ error: "Telefon raqami yoki parol noto'g'ri" });
+      }
     }
 
     res.json(user);
