@@ -1,72 +1,475 @@
+{% load static %}
 <!DOCTYPE html>
 <html lang="uz">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Barcha Xabarlar</title>
+  <title>Load uz - Yordam Markazi Chat</title>
+  
+  <!-- Fonts -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Outfit:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  
+  <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     tailwind.config = {
       theme: {
         extend: {
+          fontFamily: {
+            'sans': ['Inter', 'sans-serif'],
+            'outfit': ['Outfit', 'sans-serif'],
+          },
           colors: {
-            brand: { 50: '#f5f3ff', 100: '#ede9fe', 300: '#c4b5fd', 400: '#a78bfa', 500: '#8b5cf6', 600: '#7c3aed' }
+            brand: {
+              50: '#f5f3ff',
+              100: '#ede9fe',
+              200: '#ddd6fe',
+              300: '#c4b5fd',
+              400: '#a78bfa',
+              500: '#8b5cf6',
+              600: '#7c3aed',
+              700: '#6d28d9',
+              800: '#5b21b6',
+              900: '#4c1d95',
+            }
           }
         }
       }
     }
   </script>
+  
+  <!-- Custom CSS for Premium UI Details -->
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background: radial-gradient(circle at 10% 20%, rgba(245, 243, 255, 0.5) 0%, rgba(250, 250, 252, 1) 90%);
+    }
+    
+    /* Scrollbars styling */
+    .custom-scrollbar::-webkit-scrollbar {
+      width: 6px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb {
+      background-color: rgba(139, 92, 246, 0.2);
+      border-radius: 20px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+      background-color: rgba(139, 92, 246, 0.4);
+    }
+    
+    /* Glassmorphism card */
+    .glass-card {
+      background: rgba(255, 255, 255, 0.85);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+    }
+
+    /* Message animation */
+    .message-anim {
+      animation: fadeInUp 0.25s ease-out forwards;
+    }
+
+    @keyframes fadeInUp {
+      from {
+        opacity: 0;
+        transform: translateY(8px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+  </style>
 </head>
-<body class="bg-[#f2f2f7] min-h-screen p-8 font-sans antialiased text-[#1c1c1e]">
+<body class="min-h-screen font-sans antialiased text-[#1c1c1e] select-none p-4 md:p-6 lg:p-8">
 
-  <!-- Header with Back Button -->
-  <div class="flex items-center justify-between mb-8 bg-white p-6 rounded-2xl shadow-sm border border-[#e5e5ea]">
-    <div>
-      <h1 class="text-2xl font-black text-[#1c1c1e]">Barcha Xabarlar</h1>
-      <p class="text-sm text-[#8e8e93] mt-1">Sizga kelgan foydalanuvchi xabarlari</p>
-    </div>
-    <a href="/admin/" class="flex items-center gap-2 px-5 py-2.5 bg-brand-500 hover:bg-brand-600 text-white rounded-xl font-bold transition-all shadow-md shadow-brand-500/20">
-      <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-      </svg>
-      Bosh menyuga qaytish
-    </a>
-  </div>
-
-  <!-- Content Area -->
-  <div class="bg-white rounded-3xl shadow-xl shadow-brand-100/10 border border-[#e5e5ea]/80 overflow-hidden min-h-[60vh] p-8">
+  <div class="max-w-7xl mx-auto flex flex-col h-[90vh]">
     
-    {% csrf_token %}
-    
-    {% if messages_list %}
-      <div class="grid gap-4">
-        {% for msg in messages_list %}
-        <div class="p-5 border border-[#e5e5ea] rounded-2xl hover:border-brand-300 transition-colors bg-[#f2f2f7]/30">
-          <div class="flex items-center justify-between mb-2">
-            <h3 class="text-lg font-bold text-[#1c1c1e]">{{ msg.sender_name }}</h3>
-            <span class="text-xs font-bold text-[#8e8e93] bg-white px-2 py-1 rounded-md border border-[#e5e5ea]">
-              {{ msg.created_at|date:"d.m.Y H:i" }}
-            </span>
-          </div>
-          <p class="text-sm text-[#3a3a3c]">{{ msg.text|default:"Xabar matni yo'q" }}</p>
-        </div>
-        {% endfor %}
-      </div>
-    {% else %}
-      <!-- Empty State -->
-      <div class="flex flex-col items-center justify-center h-full min-h-[50vh] text-center">
-        <div class="w-24 h-24 mb-6 rounded-full bg-brand-50 flex items-center justify-center shadow-inner">
-          <svg class="w-12 h-12 text-brand-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+    <!-- HEADER BAR -->
+    <header class="flex items-center justify-between mb-5 bg-white/95 border border-purple-100 rounded-2xl px-6 py-4 shadow-sm glass-card">
+      <div class="flex items-center gap-3">
+        <div class="w-11 h-11 bg-gradient-to-tr from-brand-500 to-indigo-600 rounded-xl flex items-center justify-center shadow-lg shadow-brand-500/25">
+          <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
           </svg>
         </div>
-        <h2 class="text-xl font-black text-[#1c1c1e] mb-2">Hech qanday xabar yo'q</h2>
-        <p class="text-[#8e8e93] text-sm max-w-md">
-          Hozircha sizga hech qanday xabarlar kelib tushmagan. Yangi xabarlar kelganda shu yerda paydo bo'ladi.
-        </p>
+        <div>
+          <h1 class="text-xl font-black font-outfit text-brand-900 tracking-tight">Load uz Yordam Markazi</h1>
+          <p class="text-[10px] text-gray-400 font-semibold uppercase tracking-wider">Mijozlar bilan aloqa portali</p>
+        </div>
       </div>
-    {% endif %}
+      <a href="/admin/" class="flex items-center gap-1.5 px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl text-xs font-bold transition-all">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
+        </svg>
+        Bosh menyuga
+      </a>
+    </header>
+
+    <!-- CHAT CONTAINER -->
+    <div class="flex flex-1 bg-white border border-purple-100 rounded-3xl overflow-hidden shadow-xl shadow-purple-500/5 min-h-0">
+      
+      <!-- LEFT SIDEBAR: CHAT THREADS -->
+      <aside class="w-full md:w-80 lg:w-96 border-r border-gray-100 flex flex-col min-h-0 bg-gray-50/50">
+        <!-- Thread search -->
+        <div class="p-4 border-b border-gray-100 bg-white">
+          <div class="relative">
+            <input 
+              type="text" 
+              id="thread-search"
+              placeholder="Foydalanuvchini izlash..." 
+              class="w-full bg-gray-100 text-xs px-4 py-2.5 rounded-xl border border-transparent focus:border-brand-300 focus:bg-white outline-none font-medium transition-all"
+            />
+            <svg class="w-4 h-4 absolute top-3 right-3 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+            </svg>
+          </div>
+        </div>
+
+        <!-- Chats list -->
+        <div id="chats-list" class="flex-1 overflow-y-auto p-3 space-y-2 custom-scrollbar">
+          <!-- Dynamically populated -->
+          <div class="flex items-center justify-center h-full py-8 text-center text-xs text-gray-400 font-semibold">
+            Yuklanmoqda...
+          </div>
+        </div>
+      </aside>
+
+      <!-- RIGHT SIDEBAR: MESSAGE WINDOW -->
+      <main class="flex-1 flex flex-col min-h-0 bg-white" id="chat-window">
+        
+        <!-- EMPTY STATE (DEFAULT) -->
+        <div id="chat-empty-state" class="flex-1 flex flex-col items-center justify-center p-8 text-center">
+          <div class="w-20 h-20 bg-brand-50/80 text-brand-500 rounded-full flex items-center justify-center mb-4 shadow-inner">
+            <svg class="w-10 h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+            </svg>
+          </div>
+          <h2 class="text-lg font-bold text-gray-700 font-outfit">Suhbatni tanlang</h2>
+          <p class="text-xs text-gray-400 mt-1 max-w-xs mx-auto leading-relaxed">
+            Mijoz bilan yozishmalarni boshlash uchun chap tomondagi ro'yxatdan birorta foydalanuvchini tanlang.
+          </p>
+        </div>
+
+        <!-- ACTIVE CHAT INTERFACE (HIDDEN BY DEFAULT) -->
+        <div id="chat-active-state" class="hidden flex-1 flex flex-col min-h-0">
+          
+          <!-- Chat header -->
+          <div class="px-6 py-4 border-b border-gray-100 flex items-center justify-between bg-white shadow-sm shrink-0">
+            <div class="flex items-center gap-3">
+              <div id="active-avatar" class="w-10 h-10 rounded-xl bg-gradient-to-tr from-brand-100 to-purple-100 text-brand-700 flex items-center justify-center font-bold text-sm shadow-sm border border-brand-200">
+                U
+              </div>
+              <div>
+                <h3 id="active-user-name" class="text-sm font-bold text-gray-800">Mijoz</h3>
+                <span id="active-user-phone" class="text-[11px] font-bold text-brand-600 block mt-0.5">+998901234567</span>
+              </div>
+            </div>
+            
+            <div class="flex items-center gap-2">
+              <span id="active-user-language" class="px-2.5 py-1 bg-brand-50 text-brand-700 rounded-lg text-[9px] font-black uppercase tracking-wider">
+                UZ
+              </span>
+            </div>
+          </div>
+
+          <!-- Messages body -->
+          <div id="messages-container" class="flex-1 overflow-y-auto p-6 space-y-4 bg-gray-50/30 custom-scrollbar">
+            <!-- Dynamically populated -->
+          </div>
+
+          <!-- Reply typing/sending portal -->
+          <div class="p-4 border-t border-gray-100 bg-white shrink-0">
+            <form id="reply-form" onsubmit="sendMessage(event)" class="flex gap-3">
+              {% csrf_token %}
+              <div class="flex-1 relative">
+                <textarea 
+                  id="reply-text" 
+                  rows="1"
+                  placeholder="Xabarni yozing..." 
+                  class="w-full bg-gray-50 hover:bg-gray-100/50 focus:bg-white text-xs px-4 py-3 rounded-xl border border-gray-100 focus:border-brand-300 outline-none font-medium transition-all resize-none custom-scrollbar pr-4 py-3"
+                  onfocus="sendTypingState(true)"
+                  onblur="sendTypingState(false)"
+                  oninput="adjustTextareaHeight(); sendTypingState(true)"
+                  onkeydown="handleKeyDown(event)"
+                ></textarea>
+              </div>
+              <button 
+                type="submit" 
+                class="px-5 py-3 bg-brand-500 hover:bg-brand-600 active:scale-95 text-white font-bold text-xs rounded-xl transition-all shadow-md shadow-brand-500/20 flex items-center justify-center shrink-0"
+              >
+                Yuborish
+              </button>
+            </form>
+          </div>
+
+        </div>
+
+      </main>
+
+    </div>
 
   </div>
+
+  <!-- JAVASCRIPT FOR REAL-TIME INTERACTION -->
+  <script>
+    let activePhone = null;
+    let activeName = '';
+    let activeLang = '';
+    let syncInterval = null;
+    let typingTimer = null;
+    let isTyping = false;
+
+    // Fetch lists and refresh
+    function loadChats() {
+      fetch('/admin/users/message/api/get-chats/')
+        .then(res => res.json())
+        .then(data => {
+          renderChats(data);
+        })
+        .catch(err => console.error('Error fetching chats:', err));
+    }
+
+    function renderChats(chats) {
+      const container = document.getElementById('chats-list');
+      const searchVal = document.getElementById('thread-search').value.toLowerCase();
+      
+      const filtered = chats.filter(c => 
+        c.name.toLowerCase().includes(searchVal) || 
+        c.phone.includes(searchVal)
+      );
+
+      if (filtered.length === 0) {
+        container.innerHTML = `
+          <div class="flex flex-col items-center justify-center py-10 text-center text-xs text-gray-400">
+            <p class="font-semibold">Suhbatdoshlar topilmadi</p>
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = '';
+      filtered.forEach(c => {
+        const isSelected = activePhone === c.phone;
+        const initials = c.name ? c.name.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() : 'U';
+        
+        // Formatted timestamp
+        let timeStr = '';
+        if (c.timestamp) {
+          try {
+            const date = new Date(c.timestamp);
+            timeStr = date.toLocaleTimeString('uz-UZ', { hour: '2-digit', minute: '2-digit' });
+          } catch(e){}
+        }
+
+        // Language colors & texts
+        let langLabel = c.language ? c.language.toUpperCase() : 'N/A';
+        let langColor = 'bg-brand-50 text-brand-600';
+        if (c.language === 'ru') langColor = 'bg-red-50 text-red-600';
+        if (c.language === 'en') langColor = 'bg-green-50 text-green-600';
+
+        const item = document.createElement('div');
+        item.className = `p-3 rounded-2xl cursor-pointer transition-all border ${
+          isSelected 
+            ? 'bg-brand-500 border-brand-500 text-white shadow-md shadow-brand-500/10' 
+            : 'bg-white hover:bg-gray-50 border-gray-100 text-[#1c1c1e]'
+        }`;
+        
+        item.onclick = () => selectChat(c.phone, c.name, c.language);
+
+        item.innerHTML = `
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <div class="w-10 h-10 rounded-xl bg-gradient-to-tr ${isSelected ? 'from-white/20 to-white/10 text-white' : 'from-brand-100 to-purple-100 text-brand-600'} flex items-center justify-center font-bold text-xs shrink-0">
+                ${initials}
+              </div>
+              <div class="min-w-0">
+                <div class="font-bold text-xs truncate ${isSelected ? 'text-white' : 'text-gray-800'}">${c.name || c.phone}</div>
+                <div class="text-[10px] font-semibold mt-0.5 ${isSelected ? 'text-white/80' : 'text-gray-400'}">${c.phone}</div>
+              </div>
+            </div>
+            
+            <div class="text-right shrink-0">
+              <div class="text-[9px] font-semibold ${isSelected ? 'text-white/70' : 'text-gray-400'}">${timeStr}</div>
+              <div class="mt-1 flex items-center justify-end gap-1.5">
+                <span class="px-1.5 py-0.5 rounded text-[8px] font-black tracking-wider ${isSelected ? 'bg-white/20 text-white' : langColor}">
+                  ${langLabel}
+                </span>
+                ${c.unread_count > 0 ? `
+                  <span class="px-1.5 py-0.5 bg-purple-600 border border-white text-white rounded-full text-[8px] font-black animate-pulse">
+                    ${c.unread_count}
+                  </span>
+                ` : ''}
+              </div>
+            </div>
+          </div>
+          <div class="text-[10px] mt-2 truncate font-medium ${isSelected ? 'text-white/80' : 'text-gray-500'}">
+            ${c.last_message || ''}
+          </div>
+        `;
+        container.appendChild(item);
+      });
+    }
+
+    function selectChat(phone, name, language) {
+      activePhone = phone;
+      activeName = name;
+      activeLang = language || 'uz';
+
+      // Clear layout and update Active State header
+      document.getElementById('chat-empty-state').classList.add('hidden');
+      document.getElementById('chat-active-state').classList.remove('hidden');
+
+      document.getElementById('active-user-name').innerText = name;
+      document.getElementById('active-user-phone').innerText = phone;
+      
+      const langBadge = document.getElementById('active-user-language');
+      langBadge.innerText = (language || 'uz').toUpperCase();
+      
+      const initials = name ? name.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() : 'U';
+      document.getElementById('active-avatar').innerText = initials;
+
+      // Reset texting height
+      const textarea = document.getElementById('reply-text');
+      textarea.value = '';
+      textarea.style.height = 'auto';
+
+      loadMessages(true);
+      loadChats(); // refresh list to clear unread counts
+
+      // Start/restart periodic sync loop
+      if (syncInterval) clearInterval(syncInterval);
+      syncInterval = setInterval(() => {
+        loadMessages(false);
+        loadChats();
+      }, 2000);
+    }
+
+    function loadMessages(shouldScroll) {
+      if (!activePhone) return;
+
+      fetch(`/admin/users/message/api/get-messages/?phone=${encodeURIComponent(activePhone)}`)
+        .then(res => res.json())
+        .then(data => {
+          renderMessages(data, shouldScroll);
+        })
+        .catch(err => console.error('Error fetching messages:', err));
+    }
+
+    function renderMessages(messages, shouldScroll) {
+      const container = document.getElementById('messages-container');
+      const isNearBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 120;
+
+      container.innerHTML = '';
+      messages.forEach(m => {
+        const isOperator = m.senderPhone === 'support';
+        const date = new Date(m.created_at);
+        const timeStr = date.toLocaleTimeString('uz-UZ', { hour: '2-digit', minute: '2-digit' });
+
+        const row = document.createElement('div');
+        row.className = `flex ${isOperator ? 'justify-end' : 'justify-start'} mb-3.5 message-anim`;
+
+        if (isOperator) {
+          row.innerHTML = `
+            <div class="max-w-[70%] text-right">
+              <div class="px-4 py-2.5 bg-brand-500 text-white rounded-2xl rounded-tr-sm text-xs font-semibold shadow-sm inline-block text-left break-words">
+                ${m.text}
+              </div>
+              <span class="text-[9px] font-semibold text-gray-400 block mt-1 pr-1">${timeStr}</span>
+            </div>
+          `;
+        } else {
+          row.innerHTML = `
+            <div class="max-w-[70%]">
+              <div class="px-4 py-2.5 bg-gray-100 text-[#1c1c1e] rounded-2xl rounded-tl-sm text-xs font-semibold shadow-sm inline-block break-words">
+                ${m.text}
+              </div>
+              <span class="text-[9px] font-semibold text-gray-400 block mt-1 pl-1">${timeStr}</span>
+            </div>
+          `;
+        }
+        container.appendChild(row);
+      });
+
+      if (shouldScroll || isNearBottom) {
+        container.scrollTop = container.scrollHeight;
+      }
+    }
+
+    function handleKeyDown(event) {
+      if (event.key === 'Enter' && !event.shiftKey) {
+        event.preventDefault();
+        document.getElementById('reply-form').dispatchEvent(new Event('submit'));
+      }
+    }
+
+    function sendMessage(e) {
+      e.preventDefault();
+      const textarea = document.getElementById('reply-text');
+      const text = textarea.value.trim();
+      
+      if (!text || !activePhone) return;
+
+      // Stop typing indicator immediately
+      sendTypingState(false);
+
+      const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]').value;
+      const formData = new FormData();
+      formData.append('phone', activePhone);
+      formData.append('name', activeName);
+      formData.append('text', text);
+
+      fetch('/admin/users/message/api/send-message/', {
+        method: 'POST',
+        headers: {
+          'X-CSRFToken': csrfToken
+        },
+        body: formData
+      })
+      .then(res => res.json())
+      .then(data => {
+        if (data.success) {
+          textarea.value = '';
+          textarea.style.height = 'auto';
+          loadMessages(true);
+          loadChats();
+        } else {
+          alert('Xabar yuborishda xatolik: ' + (data.error || 'Noma\'lum xato'));
+        }
+      })
+      .catch(err => {
+        console.error('Error sending message:', err);
+      });
+    }
+
+    function sendTypingState(typing) {
+      if (!activePhone) return;
+      
+      // Prevent spamming the API with duplicate requests
+      if (typing === isTyping) return;
+      isTyping = typing;
+
+      fetch(`/admin/users/message/api/set-typing/?phone=${encodeURIComponent(activePhone)}&typing=${typing}`)
+        .catch(err => console.error('Typing status update failure:', err));
+    }
+
+    function adjustTextareaHeight() {
+      const textarea = document.getElementById('reply-text');
+      textarea.style.height = 'auto';
+      textarea.style.height = Math.min(textarea.scrollHeight, 120) + 'px';
+    }
+
+    // Initialize searches
+    document.getElementById('thread-search').addEventListener('input', () => {
+      loadChats();
+    });
+
+    // Start polling
+    loadChats();
+    setInterval(loadChats, 4000);
+  </script>
 </body>
 </html>

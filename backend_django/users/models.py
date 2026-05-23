@@ -28,6 +28,12 @@ class User(AbstractUser):
     def __str__(self):
         return f"{self.first_name} {self.last_name} ({self.phone_number})"
 
+class SupportAdmin(User):
+    class Meta:
+        proxy = True
+        verbose_name = "Support Admin"
+        verbose_name_plural = "Support Adminlar"
+
 class UserDevice(models.Model):
     """
     Model for tracking user devices and logins

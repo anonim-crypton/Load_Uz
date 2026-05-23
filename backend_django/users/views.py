@@ -21,6 +21,16 @@ class CustomLoginView(APIView):
             
             user = authenticate(username=phone_number, password=password)
             
+            # If not found, try looking for a support admin (who have a special username suffix)
+            if not user:
+                from .models import User
+                try:
+                    support_user = User.objects.get(phone_number=phone_number, role='support_admin')
+                    if support_user.check_password(password):
+                        user = support_user
+                except User.DoesNotExist:
+                    pass
+
             if user:
                 if not user.is_active:
                     logger.warning(f"BLOCKED LOGIN ATTEMPT: User {phone_number} tried to login but is inactive.")
@@ -50,7 +60,8 @@ class CustomLoginView(APIView):
                     'user': {
                         'phone_number': user.phone_number,
                         'first_name': user.first_name,
-                        'last_name': user.last_name
+                        'last_name': user.last_name,
+                        'role': user.role
                     }
                 })
             
