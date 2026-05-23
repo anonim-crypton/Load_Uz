@@ -6,12 +6,14 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { StatusBar, View, ActivityIndicator, StyleSheet, Text, Modal, Alert } from 'react-native';
+import { StatusBar, View, ActivityIndicator, StyleSheet, Text, Modal, Alert, Platform, TouchableOpacity } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import LinearGradient from 'react-native-linear-gradient';
+import { ShieldAlert } from 'lucide-react-native';
 import { API_URL } from './src/lib/config';
 import { sendVerificationSMS } from './EskizService';
+import { SupportChatScreen } from './src/screens/SupportChatScreen';
 
 import { LoadingScreen } from './src/screens/LoadingScreen';
 import { IntroScreen } from './src/screens/IntroScreen';
@@ -70,9 +72,79 @@ function AppContent() {
   // Track if registration was initiated from onboarding or from active main screen role switch
   const [registrationOrigin, setRegistrationOrigin] = useState<'onboarding' | 'main'>('onboarding');
 
+  // Device management states
+  const [deviceId, setDeviceId] = useState('');
+  const [isBlocked, setIsBlocked] = useState(false);
+  const [showBlockedSupport, setShowBlockedSupport] = useState(false);
+
   useEffect(() => {
-    // Startup routing is handled entirely by LoadingScreen's onFinish callback after its animation plays.
+    const initDevice = async () => {
+      let devId = await AsyncStorage.getItem('device_id');
+      if (!devId) {
+        devId = 'dev_' + Math.random().toString(36).substring(2, 15) + '_' + Date.now();
+        await AsyncStorage.setItem('device_id', devId);
+      }
+      setDeviceId(devId);
+    };
+    initDevice();
   }, []);
+
+  useEffect(() => {
+    if (!deviceId) return;
+
+    const checkStatus = async () => {
+      try {
+        const activePhone = userData?.phoneNumber || phoneNumber || (await AsyncStorage.getItem('last_logged_in_phone')) || '';
+        
+        const deviceName = Platform.OS === 'ios' ? 'iPhone' : 'Android Device';
+        const osVer = Platform.Version ? Platform.Version.toString() : 'Unknown';
+
+        const response = await fetch(`${API_URL}/api/devices/check-status`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            phone_number: activePhone,
+            deviceId: deviceId,
+            device_name: deviceName,
+            os_version: osVer
+          })
+        });
+
+        if (response.ok) {
+          const data = await response.json();
+          if (data.is_blocked) {
+            setIsBlocked(true);
+          } else {
+            setIsBlocked(false);
+          }
+          if (data.is_logged_out) {
+            // Only force logout if the user is actually logged into an account
+            if (userData?.phoneNumber) {
+              // Reset is_logged_out status on server so they can login again
+              await fetch(`${API_URL}/api/admin/devices/action`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  phone_number: activePhone,
+                  deviceId: deviceId,
+                  action: 'reset_logout'
+                })
+              });
+              handleLogout();
+            }
+          }
+        }
+      } catch (err) {
+        console.warn('Status check loop error:', err);
+      }
+    };
+
+    // run initially
+    checkStatus();
+
+    const interval = setInterval(checkStatus, 5000);
+    return () => clearInterval(interval);
+  }, [deviceId, userData?.phoneNumber, phoneNumber]);
 
   const navigateWithLoading = (screen: any, delay = 500) => {
     setIsGlobalLoading(true);
@@ -411,6 +483,38 @@ function AppContent() {
         />
       )}
 
+      {/* Blocked Device Overlay */}
+      {isBlocked && (
+        <View style={styles.blockedOverlay}>
+          <ShieldAlert color="#FF3B30" size={80} strokeWidth={1.5} />
+          <Text style={styles.blockedTitle}>OGOHLANTIRISH!</Text>
+          <Text style={styles.blockedText}>
+            Sizning qurilmangiz bloklandi! Tizimga kirish cheklangan.
+          </Text>
+          
+          <TouchableOpacity 
+            style={styles.blockedButton}
+            onPress={() => setShowBlockedSupport(true)}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.blockedButtonText}>Yordam bo'limiga yozish</Text>
+          </TouchableOpacity>
+
+          <Modal
+            visible={showBlockedSupport}
+            animationType="slide"
+            onRequestClose={() => setShowBlockedSupport(false)}
+          >
+            <SupportChatScreen 
+              userPhone={userData?.phoneNumber || phoneNumber}
+              userName={`${userData?.firstName || ''} ${userData?.lastName || ''}`.trim()}
+              deviceId={deviceId}
+              onClose={() => setShowBlockedSupport(false)}
+            />
+          </Modal>
+        </View>
+      )}
+
       {/* Global Loading Overlay */}
       {isGlobalLoading && currentScreen !== 'loading' && (
         <View style={styles.loadingOverlay}>
@@ -440,6 +544,57 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: '#8E5BDC',
     fontWeight: '700',
+  },
+  blockedOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: '#000000',
+    zIndex: 99998,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+  blockedTitle: {
+    color: '#FF3B30',
+    fontSize: 24,
+    fontWeight: '900',
+    marginTop: 24,
+    textAlign: 'center',
+    letterSpacing: 1.5,
+  },
+  blockedText: {
+    color: '#E5E5EA',
+    fontSize: 16,
+    textAlign: 'center',
+    marginTop: 12,
+    lineHeight: 24,
+    paddingHorizontal: 20,
+    fontWeight: '600',
+  },
+  blockedButton: {
+    position: 'absolute',
+    bottom: 60,
+    left: 24,
+    right: 24,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: '#FF3B30',
+    justifyContent: 'center',
+    alignItems: 'center',
+    shadowColor: '#FF3B30',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.4,
+    shadowRadius: 12,
+    elevation: 6,
+  },
+  blockedButtonText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '800',
+    letterSpacing: 0.5,
   },
 });
 
