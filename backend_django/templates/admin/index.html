@@ -879,6 +879,7 @@
     window.updateAdminBadges = function(data) {
       const activeCargoes = document.getElementById('badge-active-cargoes');
       const activeUsers = document.getElementById('badge-active-users');
+      const activeDrivers = document.getElementById('badge-active-drivers');
       const deletedCargoes = document.getElementById('badge-deleted-cargoes');
       const deletedUsers = document.getElementById('badge-deleted-users');
       
@@ -888,6 +889,9 @@
       if (activeUsers && typeof data.total_users !== 'undefined') {
         activeUsers.textContent = data.total_users;
       }
+      if (activeDrivers && typeof data.total_drivers !== 'undefined') {
+        activeDrivers.textContent = data.total_drivers;
+      }
       if (deletedCargoes && typeof data.deleted_cargoes_count !== 'undefined') {
         deletedCargoes.textContent = data.deleted_cargoes_count;
       }
@@ -895,6 +899,18 @@
         deletedUsers.textContent = data.deleted_users_count;
       }
     };
+
+    // Real-time badge update polling every 1 second
+    setInterval(() => {
+      fetch('/admin/sync-status/')
+        .then(res => res.json())
+        .then(data => {
+          if (data.status === 'success') {
+            window.updateAdminBadges(data);
+          }
+        })
+        .catch(err => console.error('Error fetching real-time stats:', err));
+    }, 1000);
   });
 </script>
 

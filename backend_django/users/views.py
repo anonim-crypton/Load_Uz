@@ -69,6 +69,13 @@ def admin_sync_status_view(request):
     from users.admin import sync_mongodb_data
     from users.models import User, Cargo
     
+    # 0. Ping NodeJS to set operator online status
+    try:
+        import requests
+        requests.post('http://127.0.0.1:3000/api/admin/ping', timeout=1)
+    except Exception:
+        pass
+        
     # 1. Sync from MongoDB
     sync_mongodb_data()
     
@@ -88,7 +95,8 @@ def admin_sync_status_view(request):
         'status': 'success',
         'hash': state_hash,
         'total_cargoes': Cargo.objects.filter(is_deleted=False).count(),
-        'total_users': User.objects.filter(is_superuser=False, is_deleted=False).count(),
+        'total_users': User.objects.filter(is_superuser=False, is_deleted=False, role='user').count(),
+        'total_drivers': User.objects.filter(is_superuser=False, is_deleted=False, role='driver').count(),
         'deleted_cargoes_count': Cargo.objects.filter(is_deleted=True).count(),
         'deleted_users_count': User.objects.filter(is_superuser=False, is_deleted=True).count(),
     })

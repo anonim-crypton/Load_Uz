@@ -498,13 +498,25 @@
   }
 
   function triggerDeviceAction(phone, deviceId, action) {
-    const actionText = action === 'logout' ? 'Hisobdan chiqarish' : action === 'block' ? 'Bloklash' : 'Blokdan chiqarish';
+    let actionText = action === 'logout' ? 'Hisobdan chiqarish' : 
+                     action === 'block' ? 'Bloklash' : 
+                     action === 'unblock' ? 'Blokdan chiqarish' : 
+                     action === 'freeze' ? 'Muzlatish' : 'Qulfdan ochish';
+                     
     showCustomConfirm(`Haqiqatan ham ushbu qurilmada '${actionText}' amalini bajarmoqchisiz?`, function() {
       fetch(`/admin/users/user/device-action/?phone_number=${encodeURIComponent(phone)}&device_id=${encodeURIComponent(deviceId)}&action=${action}`)
         .then(response => response.json())
         .then(data => {
           if (data.success) {
-            window.location.reload();
+            const successMsg = document.getElementById('custom-success-info');
+            document.getElementById('custom-success-text').innerText = "Amaliyot muvaffaqiyatli bajarildi!";
+            successMsg.classList.remove('hidden');
+            successMsg.classList.remove('-translate-y-full', 'opacity-0');
+            successMsg.classList.add('translate-y-0', 'opacity-100');
+            
+            setTimeout(() => {
+              window.location.reload();
+            }, 1200);
           } else {
             alert('Xatolik yuz berdi: ' + (data.error || 'Noma\'lum xato'));
           }

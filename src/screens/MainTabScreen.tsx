@@ -13,6 +13,7 @@ import { PinCodeScreen } from './PinCodeScreen';
 import LinearGradient from 'react-native-linear-gradient';
 import { CustomAlert } from '../components/CustomAlert';
 import { API_URL } from '../lib/config';
+import { SupportChatScreen } from './SupportChatScreen';
 
 const { width, height } = Dimensions.get('window');
 
@@ -1551,14 +1552,7 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
   const formatPriceInput = (text: string) => {
     const cleaned = text.replace(/[^0-9]/g, '');
     if (!cleaned) return '';
-    
-    // If user typed 5 or more digits and it's less than 50000, enforce 50000
-    let finalCleaned = cleaned;
-    if (cleaned.length >= 5 && parseInt(cleaned, 10) < 50000) {
-      finalCleaned = '50000';
-    }
-    
-    return finalCleaned.replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+    return cleaned.replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
   };
 
 
@@ -3841,6 +3835,13 @@ export const MainTabScreen = ({ userData, onLogout, onDeleteAccount, onUpdateUse
                   })}
                 </View>
               </ScrollView>
+            ) : activeChatId === 'support' ? (
+              <SupportChatScreen 
+                userPhone={userData?.phoneNumber || userData?.carOwnerPhone || localUserPhone || ''}
+                userName={`${userData?.firstName || ''} ${userData?.lastName || ''}`.trim()}
+                deviceId={''}
+                onClose={() => setActiveChatId(null)}
+              />
             ) : (
               // Active chat message thread view (Direct messaging overlay)
               <View 
