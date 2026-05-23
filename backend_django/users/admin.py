@@ -35,7 +35,7 @@ def sync_mongodb_data():
                 phone_raw = mu.get('phone_number')
                 if not phone_raw:
                     continue
-                phone = normalize_phone(phone_raw)
+                phone = phone_raw
                 role = mu.get('role', 'user')
                 is_driver = (role == 'driver')
                 username = f"{phone}_{role}"
@@ -567,6 +567,34 @@ class DeletedUserAdmin(admin.ModelAdmin):
     def has_add_permission(self, request):
         return False
 
+    def get_urls(self):
+        from django.urls import path
+        urls = super().get_urls()
+        custom_urls = [
+            path('bulk-purge/', self.admin_site.admin_view(self.bulk_purge_users_api), name='deleteduser_bulk_purge'),
+        ]
+        return custom_urls + urls
+
+    def bulk_purge_users_api(self, request):
+        import json
+        from django.http import JsonResponse
+        if request.method == 'POST':
+            try:
+                data = json.loads(request.body)
+                ids = data.get('ids', [])
+                for obj_id in ids:
+                    user = User.objects.filter(id=obj_id).first()
+                    if user:
+                        try:
+                            requests.delete(f'http://127.0.0.1:3000/api/users/{user.phone_number}', timeout=5)
+                        except Exception:
+                            pass
+                        user.delete()
+                return JsonResponse({'success': True})
+            except Exception as e:
+                return JsonResponse({'success': False, 'error': str(e)}, status=400)
+        return JsonResponse({'success': False}, status=405)
+
 
 @admin.register(DeletedCargo)
 class DeletedCargoAdmin(admin.ModelAdmin):
@@ -603,6 +631,35 @@ class DeletedCargoAdmin(admin.ModelAdmin):
 
     def has_add_permission(self, request):
         return False
+
+    def get_urls(self):
+        from django.urls import path
+        urls = super().get_urls()
+        custom_urls = [
+            path('bulk-purge/', self.admin_site.admin_view(self.bulk_purge_api), name='deletedcargo_bulk_purge'),
+        ]
+        return custom_urls + urls
+
+    def bulk_purge_api(self, request):
+        import json
+        from django.http import JsonResponse
+        if request.method == 'POST':
+            try:
+                data = json.loads(request.body)
+                ids = data.get('ids', [])
+                for obj_id in ids:
+                    cargo = Cargo.objects.filter(id=obj_id).first()
+                    if cargo:
+                        if cargo.mongodb_id:
+                            try:
+                                requests.delete(f'http://127.0.0.1:3000/api/cargoes/{cargo.mongodb_id}/purge', timeout=5)
+                            except Exception:
+                                pass
+                        cargo.delete()
+                return JsonResponse({'success': True})
+            except Exception as e:
+                return JsonResponse({'success': False, 'error': str(e)}, status=400)
+        return JsonResponse({'success': False}, status=405)
 
 from .models import Driver
 
