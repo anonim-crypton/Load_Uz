@@ -81,6 +81,16 @@ UserSchema.pre('save', function(next) {
 
 UserSchema.index({ phone_number: 1, role: 1 }, { unique: true });
 
+// Auto-drop the old unique index on phone_number if it exists
+mongoose.connection.once('open', async () => {
+  try {
+    await mongoose.connection.db.collection('users').dropIndex('phone_number_1');
+    console.log('Dropped old phone_number_1 index');
+  } catch (err) {
+    // Ignore if it doesn't exist
+  }
+});
+
 const User = mongoose.model('User', UserSchema);
 
 // Cargo (Order) Schema
@@ -241,7 +251,7 @@ app.post('/api/register', async (req, res) => {
     res.status(201).json(user);
   } catch (err) {
     console.error('Register error:', err);
-    res.status(500).json({ error: "Ro'yxatdan o'tishda xatolik yuz berdi" });
+    res.status(500).json({ error: "Ro'yxatdan o'tishda xatolik yuz berdi: " + err.message });
   }
 });
 
