@@ -92,50 +92,53 @@ def sync_mongodb_data():
                         user.date_joined = defaults['date_joined']
                     user.save()
 
-                # Sync devices
-                mongo_devices = mu.get('devices', [])
-                if mongo_devices:
-                    from django.utils.dateparse import parse_datetime
-                    from django.utils.timezone import make_aware, is_naive
-                    for md in mongo_devices:
-                        dev_id = md.get('device_id')
-                        if not dev_id:
-                            continue
-                        
-                        dt = None
-                        if md.get('last_login'):
-                            try:
-                                dt = parse_datetime(md.get('last_login'))
-                                if dt and is_naive(dt):
-                                    dt = make_aware(dt)
-                            except Exception:
-                                pass
-                                
-                        device, dev_created = UserDevice.objects.get_or_create(
-                            user=user,
-                            device_id=dev_id,
-                            defaults={
-                                'device_name': md.get('device_name', 'Unknown'),
-                                'os_version': md.get('os_version', 'Unknown'),
-                                'ip_address': md.get('ip_address', ''),
-                                'location': md.get('location', ''),
-                                'is_blocked': md.get('is_blocked', False),
-                                'is_logged_out': md.get('is_logged_out', False),
-                            }
-                        )
-                        if not dev_created:
-                            device.device_name = md.get('device_name', 'Unknown')
-                            device.os_version = md.get('os_version', 'Unknown')
-                            device.ip_address = md.get('ip_address', '')
-                            device.location = md.get('location', '')
-                            device.is_blocked = md.get('is_blocked', False)
-                            device.is_logged_out = md.get('is_logged_out', False)
-                            if dt:
-                                device.last_login = dt
-                            device.save()
-
             # Mark SQLite users not in MongoDB as deleted (except superusers)
             django_user_model.objects.filter(is_superuser=False).exclude(username__in=active_usernames).update(is_deleted=True)
+
+        # 1.5 Sync Devices from MongoDB
+        try:
+            device_response = requests.get('http://127.0.0.1:3000/api/admin/devices', timeout=5)
+            if device_response.status_code == 200:
+                mongo_devices = device_response.json()
+                from django.utils.dateparse import parse_datetime
+                from django.utils.timezone import make_aware, is_naive
+                for md in mongo_devices:
+                    phone = md.get('phone_number')
+                    dev_id = md.get('deviceId')
+                    if not phone or not dev_id:
+                        continue
+                    
+                    # Find corresponding django user
+                    user = django_user_model.objects.filter(phone_number=phone).first()
+                    if not user:
+                        continue
+                    
+                    dt = None
+                    if md.get('last_login'):
+                        try:
+                            dt = parse_datetime(md.get('last_login'))
+                            if dt and is_naive(dt):
+                                dt = make_aware(dt)
+                        except Exception:
+                            pass
+                            
+                    device, dev_created = UserDevice.objects.update_or_create(
+                        user=user,
+                        device_id=dev_id,
+                        defaults={
+                            'device_name': md.get('device_name', 'Unknown'),
+                            'os_version': md.get('os_version', 'Unknown'),
+                            'ip_address': md.get('ip_address', ''),
+                            'location': md.get('location', ''),
+                            'is_blocked': md.get('is_blocked', False),
+                            'is_logged_out': md.get('is_logged_out', False),
+                        }
+                    )
+                    if dt:
+                        device.last_login = dt
+                        device.save()
+        except Exception as e:
+            logger.error(f"Failed to sync devices: {e}")
 
         # 2. Sync Cargoes from MongoDB via Node Server
         cargo_response = requests.get('http://127.0.0.1:3000/api/cargoes?all=true', timeout=10)
