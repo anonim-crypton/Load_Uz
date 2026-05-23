@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Background image -->
+    <item android:drawable="@drawable/load_dashboard" />
+
+    <!-- Centered Logo Icon -->
+    <item>
+        <bitmap
+            android:src="@drawable/loaduz_icon"
+            android:gravity="center" />
+    </item>
+</layer-list>

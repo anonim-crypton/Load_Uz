@@ -112,3 +112,24 @@ def admin_sync_status_view(request):
         'deleted_users_count': User.objects.filter(is_superuser=False, is_deleted=True).count(),
     })
 
+class AdminNotificationLogView(APIView):
+    def post(self, request):
+        from .models import Notification
+        try:
+            title = request.data.get('title', '')
+            content = request.data.get('content', '')
+            image_url = request.data.get('image_url', '')
+            target_group = request.data.get('target_group', 'all')
+            notification_type = request.data.get('notification_type', 'app')
+            
+            Notification.objects.create(
+                title=title,
+                content=content,
+                image_url=image_url,
+                target_group=target_group,
+                notification_type=notification_type,
+                is_sent=True
+            )
+            return Response({"success": True})
+        except Exception as e:
+            return Response({"error": str(e)}, status=400)

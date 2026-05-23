@@ -41,56 +41,60 @@ def sync_mongodb_data():
                 username = f"{phone}_{role}"
                 active_usernames.add(username)
 
-                # Handle username and check if user already exists
-                defaults = {
-                    'phone_number': phone,
-                    'role': role,
-                    'first_name': mu.get('first_name', ''),
-                    'last_name': mu.get('last_name', ''),
-                    'short_id': mu.get('short_id', ''),
-                    'passport_number': mu.get('passport_number', ''),
-                    'birth_date': mu.get('birth_date', ''),
-                    'car_number': mu.get('car_number', ''),
-                    'car_owner_name': mu.get('car_owner_name', ''),
-                    'car_owner_phone': mu.get('car_owner_phone', ''),
-                    'is_staff': is_driver,
-                    'is_active': True,
-                    'is_deleted': False
-                }
-                
-                if mu.get('createdAt'):
-                    # Parse ISO string to datetime and make it aware if naive
-                    try:
-                        from django.utils.dateparse import parse_datetime
-                        from django.utils.timezone import make_aware, is_naive
-                        dt = parse_datetime(mu.get('createdAt'))
-                        if dt and is_naive(dt):
-                            dt = make_aware(dt)
-                        if dt:
-                            defaults['date_joined'] = dt
-                    except Exception:
-                        pass
+                # Wrap individual user creation in try-except so one error doesn't break the whole sync
+                try:
+                    # Handle username and check if user already exists
+                    defaults = {
+                        'phone_number': phone,
+                        'role': role,
+                        'first_name': mu.get('first_name', ''),
+                        'last_name': mu.get('last_name', ''),
+                        'short_id': mu.get('short_id', ''),
+                        'passport_number': mu.get('passport_number', ''),
+                        'birth_date': mu.get('birth_date', ''),
+                        'car_number': mu.get('car_number', ''),
+                        'car_owner_name': mu.get('car_owner_name', ''),
+                        'car_owner_phone': mu.get('car_owner_phone', ''),
+                        'is_staff': is_driver,
+                        'is_active': True,
+                        'is_deleted': False
+                    }
+                    
+                    if mu.get('createdAt'):
+                        # Parse ISO string to datetime and make it aware if naive
+                        try:
+                            from django.utils.dateparse import parse_datetime
+                            from django.utils.timezone import make_aware, is_naive
+                            dt = parse_datetime(mu.get('createdAt'))
+                            if dt and is_naive(dt):
+                                dt = make_aware(dt)
+                            if dt:
+                                defaults['date_joined'] = dt
+                        except Exception:
+                            pass
 
-                user, created = django_user_model.objects.get_or_create(
-                    username=username,
-                    defaults=defaults
-                )
-                if not created:
-                    user.phone_number = phone
-                    user.role = role
-                    user.first_name = mu.get('first_name', '')
-                    user.last_name = mu.get('last_name', '')
-                    user.short_id = mu.get('short_id', '')
-                    user.passport_number = mu.get('passport_number', '')
-                    user.birth_date = mu.get('birth_date', '')
-                    user.car_number = mu.get('car_number', '')
-                    user.car_owner_name = mu.get('car_owner_name', '')
-                    user.car_owner_phone = mu.get('car_owner_phone', '')
-                    user.is_staff = is_driver
-                    user.is_deleted = False
-                    if 'date_joined' in defaults:
-                        user.date_joined = defaults['date_joined']
-                    user.save()
+                    user, created = django_user_model.objects.get_or_create(
+                        username=username,
+                        defaults=defaults
+                    )
+                    if not created:
+                        user.phone_number = phone
+                        user.role = role
+                        user.first_name = mu.get('first_name', '')
+                        user.last_name = mu.get('last_name', '')
+                        user.short_id = mu.get('short_id', '')
+                        user.passport_number = mu.get('passport_number', '')
+                        user.birth_date = mu.get('birth_date', '')
+                        user.car_number = mu.get('car_number', '')
+                        user.car_owner_name = mu.get('car_owner_name', '')
+                        user.car_owner_phone = mu.get('car_owner_phone', '')
+                        user.is_staff = is_driver
+                        user.is_deleted = False
+                        if 'date_joined' in defaults:
+                            user.date_joined = defaults['date_joined']
+                        user.save()
+                except Exception as e:
+                    logger.error(f"Error syncing user {phone}: {e}")
 
             # Mark SQLite users not in MongoDB as deleted (except superusers)
             django_user_model.objects.filter(is_superuser=False).exclude(username__in=active_usernames).update(is_deleted=True)
@@ -283,6 +287,7 @@ class UserAdmin(admin.ModelAdmin):
         return qs
 
     def changelist_view(self, request, extra_context=None):
+        sync_mongodb_data()
         extra_context = extra_context or {}
         try:
             import pytz
@@ -377,6 +382,25 @@ class UserAdmin(admin.ModelAdmin):
                 'deviceId': device_id,
                 'action': action
             }, timeout=5)
+            
+            from .models import UserDevice
+            device = UserDevice.objects.filter(device_id=device_id).first()
+            if device:
+                if action == 'logout':
+                    device.is_logged_out = True
+                elif action == 'block':
+                    device.is_blocked = True
+                elif action == 'unblock':
+                    device.is_blocked = False
+                    device.is_logged_out = False
+                elif action == 'reset_logout':
+                    device.is_logged_out = False
+                elif action == 'freeze':
+                    device.is_frozen = True
+                elif action == 'unfreeze':
+                    device.is_frozen = False
+                device.save()
+                
             if r.status_code == 200:
                 return JsonResponse({'success': True})
             return JsonResponse({'success': False, 'error': 'NodeJS server error'})
@@ -406,8 +430,8 @@ class UserDeviceAdmin(admin.ModelAdmin):
 
 @admin.register(Notification)
 class NotificationAdmin(admin.ModelAdmin):
-    list_display = ('title', 'notification_type', 'is_sent', 'created_at')
-    list_filter = ('notification_type', 'is_sent')
+    list_display = ('title', 'target_group', 'notification_type', 'is_sent', 'created_at')
+    list_filter = ('target_group', 'notification_type', 'is_sent')
     actions = ['push_notification']
 
     @admin.action(description="Xabarnomani yuborish")
@@ -619,267 +643,6 @@ class MessageAdmin(admin.ModelAdmin):
 # Monkeypatch admin.site.index to inject dynamic stats into dashboard template context
 from django.contrib.auth import get_user_model
 
-original_index = admin.site.index
-
-def custom_admin_index(request, extra_context=None):
-    sync_mongodb_data()
-    if extra_context is None:
-        extra_context = {}
-        
-    User = get_user_model()
-    
-    # Calculate statistics
-    total_users = User.objects.filter(is_superuser=False, is_deleted=False).count()
-    deleted_users_count = User.objects.filter(is_superuser=False, is_deleted=True).count()
-    
-    total_drivers = User.objects.filter(is_staff=True, is_superuser=False, is_deleted=False).count()
-    total_clients = User.objects.filter(is_staff=False, is_superuser=False, is_deleted=False).count()
-    blocked_users = User.objects.filter(is_active=False, is_deleted=False).count()
-    
-    total_cargoes = Cargo.objects.filter(is_deleted=False).count()
-    deleted_cargoes_count = Cargo.objects.filter(is_deleted=True).count()
-    pending_cargoes = Cargo.objects.filter(status='pending', is_deleted=False).count()
-    transit_cargoes = Cargo.objects.filter(status='transit', is_deleted=False).count()
-    completed_cargoes = Cargo.objects.filter(status='completed', is_deleted=False).count()
-    
-    total_devices = UserDevice.objects.count()
-    total_notifications = Notification.objects.count()
-    
-    # Recent cargo list for dashboard
-    recent_cargoes = Cargo.objects.filter(is_deleted=False)[:5]
-    
-    # Calculate percentages for progress bars
-    if total_cargoes > 0:
-        pending_percent = int((pending_cargoes / total_cargoes) * 100)
-        transit_percent = int((transit_cargoes / total_cargoes) * 100)
-        completed_percent = int((completed_cargoes / total_cargoes) * 100)
-    else:
-        pending_percent = 0
-        transit_percent = 0
-        completed_percent = 0
-        
-    extra_context.update({
-        'total_users': total_users,
-        'deleted_users_count': deleted_users_count,
-        'total_drivers': total_drivers,
-        'total_clients': total_clients,
-        'blocked_users': blocked_users,
-        
-        'total_cargoes': total_cargoes,
-        'deleted_cargoes_count': deleted_cargoes_count,
-        'pending_cargoes': pending_cargoes,
-        'transit_cargoes': transit_cargoes,
-        'completed_cargoes': completed_cargoes,
-        
-        'pending_percent': pending_percent,
-        'transit_percent': transit_percent,
-        'completed_percent': completed_percent,
-        
-        'total_devices': total_devices,
-        'total_notifications': total_notifications,
-        'recent_cargoes': recent_cargoes,
-        'custom_dashboard': True,
-    })
-    
-    return original_index(request, extra_context=extra_context)
-
-admin.site.index = custom_admin_index
-
-
-@admin.register(DeletedUser)
-class DeletedUserAdmin(admin.ModelAdmin):
-    change_list_template = "admin/users/deleteduser/change_list.html"
-    list_display = ('get_full_name', 'phone_number', 'is_active', 'registration_locked', 'date_joined')
-    list_filter = ('is_active', 'registration_locked', 'is_staff', 'date_joined')
-    search_fields = ('first_name', 'last_name', 'phone_number')
-    
-    def get_full_name(self, obj):
-        return f"{obj.first_name} {obj.last_name}"
-    get_full_name.short_description = 'Ism-Familiya'
-
-    def get_queryset(self, request):
-        return super().get_queryset(request).filter(is_deleted=True)
-
-    def has_add_permission(self, request):
-        return False
-
-    def get_urls(self):
-        from django.urls import path
-        urls = super().get_urls()
-        custom_urls = [
-            path('bulk-purge/', self.admin_site.admin_view(self.bulk_purge_users_api), name='deleteduser_bulk_purge'),
-        ]
-        return custom_urls + urls
-
-    def bulk_purge_users_api(self, request):
-        import json
-        from django.http import JsonResponse
-        if request.method == 'POST':
-            try:
-                data = json.loads(request.body)
-                ids = data.get('ids', [])
-                for obj_id in ids:
-                    user = User.objects.filter(id=obj_id).first()
-                    if user:
-                        try:
-                            requests.delete(f'http://127.0.0.1:3000/api/users/{user.phone_number}', timeout=5)
-                        except Exception:
-                            pass
-                        user.delete()
-                return JsonResponse({'success': True})
-            except Exception as e:
-                return JsonResponse({'success': False, 'error': str(e)}, status=400)
-        return JsonResponse({'success': False}, status=405)
-
-
-@admin.register(DeletedCargo)
-class DeletedCargoAdmin(admin.ModelAdmin):
-    change_list_template = "admin/users/deletedcargo/change_list.html"
-    list_display = ('cargo_type', 'from_city', 'to_city', 'proposed_price', 'status', 'client_name', 'driver_name', 'created_at')
-    list_filter = ('status', 'created_at')
-    search_fields = ('cargo_type', 'client_name', 'client_phone', 'from_city', 'to_city')
-    readonly_fields = ('cargo_images_preview',)
-    fields = ('cargo_type', 'from_city', 'to_city', 'cargo_weight', 'proposed_price', 'status', 
-              'client_name', 'client_phone', 'recipient_phone', 'driver_name', 'driver_phone', 
-              'driver_car_number', 'driver_car_model', 'driver_car_type', 'cargo_images_preview')
-
-    def cargo_images_preview(self, obj):
-        images_list = obj.get_images_list()
-        if not images_list:
-            return "Rasm yuklanmagan"
-        html = '<div style="display: flex; gap: 10px; flex-wrap: wrap;">'
-        for img in images_list:
-            if img.startswith('http'):
-                src = img
-            elif img.startswith('/uploads/'):
-                src = f"http://127.0.0.1:3000{img}"
-            elif img.startswith('data:image'):
-                src = img
-            else:
-                src = f'data:image/jpeg;base64,{img}'
-            html += f'<img src="{src}" style="width: 100px; height: 100px; object-fit: cover; border-radius: 5px; border: 1px solid #ddd;" />'
-        html += '</div>'
-        return format_html(html)
-    cargo_images_preview.short_description = "Yuk rasmlari"
-
-    def get_queryset(self, request):
-        return super().get_queryset(request).filter(is_deleted=True)
-
-    def has_add_permission(self, request):
-        return False
-
-    def get_urls(self):
-        from django.urls import path
-        urls = super().get_urls()
-        custom_urls = [
-            path('bulk-purge/', self.admin_site.admin_view(self.bulk_purge_api), name='deletedcargo_bulk_purge'),
-        ]
-        return custom_urls + urls
-
-    def bulk_purge_api(self, request):
-        import json
-        from django.http import JsonResponse
-        if request.method == 'POST':
-            try:
-                data = json.loads(request.body)
-                ids = data.get('ids', [])
-                for obj_id in ids:
-                    cargo = Cargo.objects.filter(id=obj_id).first()
-                    if cargo:
-                        if cargo.mongodb_id:
-                            try:
-                                requests.delete(f'http://127.0.0.1:3000/api/cargoes/{cargo.mongodb_id}/purge', timeout=5)
-                            except Exception:
-                                pass
-                        cargo.delete()
-                return JsonResponse({'success': True})
-            except Exception as e:
-                return JsonResponse({'success': False, 'error': str(e)}, status=400)
-        return JsonResponse({'success': False}, status=405)
-
-from .models import Driver
-
-@admin.register(Driver)
-class DriverAdmin(admin.ModelAdmin):
-    list_display = ('phone_number', 'first_name', 'last_name', 'car_number', 'car_owner_name', 'date_joined')
-    search_fields = ('phone_number', 'first_name', 'last_name', 'car_number')
-    readonly_fields = ('phone_number', 'first_name', 'last_name', 'car_number', 'car_owner_name', 'car_owner_phone', 'passport_number', 'birth_date', 'date_joined')
-    
-    def get_queryset(self, request):
-        return super().get_queryset(request).filter(is_deleted=False, role='driver')
-    
-    def has_add_permission(self, request):
-        return False
-
-    def changelist_view(self, request, extra_context=None):
-        sync_mongodb_data()
-        return super().changelist_view(request, extra_context)
-
-
-from .models import SupportAdmin
-
-@admin.register(SupportAdmin)
-class SupportAdminAdmin(admin.ModelAdmin):
-    list_display = ('phone_number', 'date_joined')
-    search_fields = ('phone_number',)
-    
-    def get_queryset(self, request):
-        return super().get_queryset(request).filter(is_deleted=False, role='support_admin')
-    deleted_users_count = User.objects.filter(is_superuser=False, is_deleted=True).count()
-    
-    total_drivers = User.objects.filter(is_staff=True, is_superuser=False, is_deleted=False).count()
-    total_clients = User.objects.filter(is_staff=False, is_superuser=False, is_deleted=False).count()
-    blocked_users = User.objects.filter(is_active=False, is_deleted=False).count()
-    
-    total_cargoes = Cargo.objects.filter(is_deleted=False).count()
-    deleted_cargoes_count = Cargo.objects.filter(is_deleted=True).count()
-    pending_cargoes = Cargo.objects.filter(status='pending', is_deleted=False).count()
-    transit_cargoes = Cargo.objects.filter(status='transit', is_deleted=False).count()
-    completed_cargoes = Cargo.objects.filter(status='completed', is_deleted=False).count()
-    
-    total_devices = UserDevice.objects.count()
-    total_notifications = Notification.objects.count()
-    
-    # Recent cargo list for dashboard
-    recent_cargoes = Cargo.objects.filter(is_deleted=False)[:5]
-    
-    # Calculate percentages for progress bars
-    if total_cargoes > 0:
-        pending_percent = int((pending_cargoes / total_cargoes) * 100)
-        transit_percent = int((transit_cargoes / total_cargoes) * 100)
-        completed_percent = int((completed_cargoes / total_cargoes) * 100)
-    else:
-        pending_percent = 0
-        transit_percent = 0
-        completed_percent = 0
-        
-    extra_context.update({
-        'total_users': total_users,
-        'deleted_users_count': deleted_users_count,
-        'total_drivers': total_drivers,
-        'total_clients': total_clients,
-        'blocked_users': blocked_users,
-        
-        'total_cargoes': total_cargoes,
-        'deleted_cargoes_count': deleted_cargoes_count,
-        'pending_cargoes': pending_cargoes,
-        'transit_cargoes': transit_cargoes,
-        'completed_cargoes': completed_cargoes,
-        
-        'pending_percent': pending_percent,
-        'transit_percent': transit_percent,
-        'completed_percent': completed_percent,
-        
-        'total_devices': total_devices,
-        'total_notifications': total_notifications,
-        'recent_cargoes': recent_cargoes,
-        'custom_dashboard': True,
-    })
-    
-    return original_index(request, extra_context=extra_context)
-
-admin.site.index = custom_admin_index
-
 
 @admin.register(DeletedUser)
 class DeletedUserAdmin(admin.ModelAdmin):
@@ -1021,21 +784,15 @@ class SupportAdminAdmin(admin.ModelAdmin):
     def get_queryset(self, request):
         return super().get_queryset(request).filter(is_deleted=False, role='support_admin')
 
-    add_form_template = "admin/users/supportadmin/change_form.html"
-    change_form_template = "admin/users/supportadmin/change_form.html"
-    
-    def has_module_permission(self, request):
-        return True
-
     def get_urls(self):
         from django.urls import path
         urls = super().get_urls()
         custom_urls = [
-            path('create-support-admin/', self.admin_site.admin_view(self.create_support_admin), name='create_support_admin'),
+            path('create-support-admin/', self.admin_site.admin_view(self.create_support_admin_api), name='create_support_admin_api'),
         ]
         return custom_urls + urls
 
-    def create_support_admin(self, request):
+    def create_support_admin_api(self, request):
         from django.http import JsonResponse
         import json
         if request.method == 'POST':
@@ -1043,22 +800,106 @@ class SupportAdminAdmin(admin.ModelAdmin):
                 data = json.loads(request.body)
                 phone = data.get('phone_number')
                 password = data.get('password')
-                if not phone or not password or len(password) < 6:
-                    return JsonResponse({'success': False, 'error': 'Parol kamida 6 ta harfdan iborat bo\'lishi kerak!'})
-                
-                if User.objects.filter(phone_number=phone).exists():
-                    return JsonResponse({'success': False, 'error': 'Bu telefon raqami band!'})
-                
-                user = User.objects.create(
-                    phone_number=phone,
-                    username=f"{phone}_support",
-                    role='support_admin',
-                    is_active=True,
-                    is_staff=True # They can access the support app (and optionally admin if needed)
+
+                if not phone or not password:
+                    return JsonResponse({'success': False, 'error': 'Barcha maydonlarni to\'ldiring'})
+
+                username = f"{phone}_support_admin"
+                user, created = User.objects.get_or_create(
+                    username=username,
+                    defaults={
+                        'phone_number': phone,
+                        'role': 'support_admin',
+                        'is_staff': True,
+                        'is_active': True
+                    }
                 )
+                
+                if not created and not user.is_deleted:
+                    return JsonResponse({'success': False, 'error': 'Bu foydalanuvchi allaqachon mavjud'})
+                
+                user.is_deleted = False
+                user.phone_number = phone
+                user.role = 'support_admin'
+                user.is_staff = True
+                user.is_active = True
                 user.set_password(password)
                 user.save()
+                
+                # Register in Node.js MongoDB as well (optional but recommended)
+                try:
+                    import requests
+                    requests.post('http://127.0.0.1:3000/api/register', json={
+                        'phone_number': phone,
+                        'password': password,
+                        'role': 'support_admin'
+                    }, timeout=2)
+                except Exception as e:
+                    pass
+                    
                 return JsonResponse({'success': True})
             except Exception as e:
-                return JsonResponse({'success': False, 'error': str(e)}, status=400)
-        return JsonResponse({'success': False}, status=405)
+                return JsonResponse({'success': False, 'error': str(e)})
+        return JsonResponse({'success': False, 'error': 'Noto\'g\'ri so\'rov'})
+
+if not getattr(admin.site, 'custom_index_patched', False):
+    original_index = admin.site.index
+    def custom_admin_index(request, extra_context=None):
+        extra_context = extra_context or {}
+        total_users = User.objects.filter(is_superuser=False, is_deleted=False).count()
+        deleted_users_count = User.objects.filter(is_superuser=False, is_deleted=True).count()
+        total_drivers = User.objects.filter(is_staff=True, is_superuser=False, is_deleted=False).count()
+        total_clients = User.objects.filter(is_staff=False, is_superuser=False, is_deleted=False).count()
+        blocked_users = User.objects.filter(is_active=False, is_deleted=False).count()
+        
+        total_cargoes = Cargo.objects.filter(is_deleted=False).count()
+        deleted_cargoes_count = Cargo.objects.filter(is_deleted=True).count()
+        pending_cargoes = Cargo.objects.filter(status='pending', is_deleted=False).count()
+        transit_cargoes = Cargo.objects.filter(status='transit', is_deleted=False).count()
+        completed_cargoes = Cargo.objects.filter(status='completed', is_deleted=False).count()
+        
+        total_devices = UserDevice.objects.count()
+        total_notifications = Notification.objects.count()
+        
+        # Recent cargo list for dashboard
+        recent_cargoes = Cargo.objects.filter(is_deleted=False)[:5]
+        
+        # Calculate percentages for progress bars
+        if total_cargoes > 0:
+            pending_percent = int((pending_cargoes / total_cargoes) * 100)
+            transit_percent = int((transit_cargoes / total_cargoes) * 100)
+            completed_percent = int((completed_cargoes / total_cargoes) * 100)
+        else:
+            pending_percent = 0
+            transit_percent = 0
+            completed_percent = 0
+            
+        extra_context.update({
+            'total_users': total_users,
+            'deleted_users_count': deleted_users_count,
+            'total_drivers': total_drivers,
+            'total_clients': total_clients,
+            'blocked_users': blocked_users,
+            
+            'total_cargoes': total_cargoes,
+            'deleted_cargoes_count': deleted_cargoes_count,
+            'pending_cargoes': pending_cargoes,
+            'transit_cargoes': transit_cargoes,
+            'completed_cargoes': completed_cargoes,
+            
+            'pending_percent': pending_percent,
+            'transit_percent': transit_percent,
+            'completed_percent': completed_percent,
+            
+            'total_devices': total_devices,
+            'total_notifications': total_notifications,
+            'recent_cargoes': recent_cargoes,
+            'custom_dashboard': True,
+        })
+        
+        return original_index(request, extra_context=extra_context)
+    
+    admin.site.index = custom_admin_index
+    admin.site.custom_index_patched = True
+
+

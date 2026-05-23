@@ -16,11 +16,11 @@ urlpatterns = [
     path('admin/view/<path:extra>/', admin_token_view),
     path('admin/view/<path:extra>', admin_token_view),
 
+    # Sync status endpoint for live refresh (MUST BE BEFORE admin.site.urls)
+    path('admin/sync-status/', views.admin_sync_status_view, name='admin_sync_status'),
+
     # Standart /admin/ ishlatiladi
     path(SECRET_ADMIN_URL, admin.site.urls),
-    
-    # Sync status endpoint for live refresh
-    path('admin/sync-status/', views.admin_sync_status_view, name='admin_sync_status'),
     
     # API endpoints
     path('api/v1/users/', include('users.urls')),

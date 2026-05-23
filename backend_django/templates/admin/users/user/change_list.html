@@ -390,27 +390,27 @@
                     </div>
                     <div class="flex gap-1.5 shrink-0">
                       {% if not device.is_logged_out %}
-                        <button onclick="triggerDeviceAction('{{ user.phone_number }}', '{{ device.device_id }}', 'logout')" class="px-2 py-1 bg-yellow-50 hover:bg-yellow-100 text-yellow-700 border border-yellow-200/50 rounded-lg text-[10px] font-bold transition-all">
+                        <button onclick="triggerDeviceAction('{{ user.phone_number }}', '{{ device.device_id }}', 'logout', this)" class="px-2 py-1 bg-yellow-50 hover:bg-yellow-100 text-yellow-700 border border-yellow-200/50 rounded-lg text-[10px] font-bold transition-all">
                           Chiqarish
                         </button>
                       {% endif %}
                       
                       {% if device.is_frozen %}
-                        <button onclick="triggerDeviceAction('{{ user.phone_number }}', '{{ device.device_id }}', 'unfreeze')" class="px-2 py-1 bg-blue-500 hover:bg-blue-600 text-white rounded-lg text-[10px] font-bold transition-all">
+                        <button onclick="triggerDeviceAction('{{ user.phone_number }}', '{{ device.device_id }}', 'unfreeze', this)" class="px-2 py-1 bg-blue-500 hover:bg-blue-600 text-white rounded-lg text-[10px] font-bold transition-all">
                           Qulfdan ochish
                         </button>
                       {% else %}
-                        <button onclick="triggerDeviceAction('{{ user.phone_number }}', '{{ device.device_id }}', 'freeze')" class="px-2 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200/50 rounded-lg text-[10px] font-bold transition-all">
+                        <button onclick="triggerDeviceAction('{{ user.phone_number }}', '{{ device.device_id }}', 'freeze', this)" class="px-2 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200/50 rounded-lg text-[10px] font-bold transition-all">
                           Muzlatish
                         </button>
                       {% endif %}
 
                       {% if device.is_blocked %}
-                        <button onclick="triggerDeviceAction('{{ user.phone_number }}', '{{ device.device_id }}', 'unblock')" class="px-2 py-1 bg-green-500 hover:bg-green-600 text-white rounded-lg text-[10px] font-bold transition-all">
+                        <button onclick="triggerDeviceAction('{{ user.phone_number }}', '{{ device.device_id }}', 'unblock', this)" class="px-2 py-1 bg-green-500 hover:bg-green-600 text-white rounded-lg text-[10px] font-bold transition-all">
                           Blokdan ochish
                         </button>
                       {% else %}
-                        <button onclick="triggerDeviceAction('{{ user.phone_number }}', '{{ device.device_id }}', 'block')" class="px-2 py-1 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200/50 rounded-lg text-[10px] font-bold transition-all">
+                        <button onclick="triggerDeviceAction('{{ user.phone_number }}', '{{ device.device_id }}', 'block', this)" class="px-2 py-1 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200/50 rounded-lg text-[10px] font-bold transition-all">
                           Bloklash
                         </button>
                       {% endif %}
@@ -468,8 +468,8 @@
 </div>
 
 <script>
-  function showCustomConfirm(message, onConfirm) {
-    document.getElementById('custom-confirm-message').innerText = message;
+  function showCustomConfirm(msg, onConfirm) {
+    document.getElementById('custom-confirm-message').innerText = msg;
     const modal = document.getElementById('custom-confirm-modal');
     const panel = document.getElementById('custom-confirm-panel');
     modal.classList.remove('hidden');
@@ -497,7 +497,7 @@
     }, 200);
   }
 
-  function triggerDeviceAction(phone, deviceId, action) {
+  function triggerDeviceAction(phone, deviceId, action, btnElement) {
     let actionText = action === 'logout' ? 'Hisobdan chiqarish' : 
                      action === 'block' ? 'Bloklash' : 
                      action === 'unblock' ? 'Blokdan chiqarish' : 
@@ -514,9 +514,32 @@
             successMsg.classList.remove('-translate-y-full', 'opacity-0');
             successMsg.classList.add('translate-y-0', 'opacity-100');
             
+            // Dynamically update the button instead of reloading the page
+            if (btnElement) {
+              if (action === 'block') {
+                btnElement.innerText = 'Blokdan ochish';
+                btnElement.className = 'px-2 py-1 bg-green-500 hover:bg-green-600 text-white rounded-lg text-[10px] font-bold transition-all';
+                btnElement.setAttribute('onclick', `triggerDeviceAction('${phone}', '${deviceId}', 'unblock', this)`);
+              } else if (action === 'unblock') {
+                btnElement.innerText = 'Bloklash';
+                btnElement.className = 'px-2 py-1 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200/50 rounded-lg text-[10px] font-bold transition-all';
+                btnElement.setAttribute('onclick', `triggerDeviceAction('${phone}', '${deviceId}', 'block', this)`);
+              } else if (action === 'freeze') {
+                btnElement.innerText = 'Qulfdan ochish';
+                btnElement.className = 'px-2 py-1 bg-blue-500 hover:bg-blue-600 text-white rounded-lg text-[10px] font-bold transition-all';
+                btnElement.setAttribute('onclick', `triggerDeviceAction('${phone}', '${deviceId}', 'unfreeze', this)`);
+              } else if (action === 'unfreeze') {
+                btnElement.innerText = 'Muzlatish';
+                btnElement.className = 'px-2 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200/50 rounded-lg text-[10px] font-bold transition-all';
+                btnElement.setAttribute('onclick', `triggerDeviceAction('${phone}', '${deviceId}', 'freeze', this)`);
+              }
+            }
+            
             setTimeout(() => {
-              window.location.reload();
-            }, 1200);
+              successMsg.classList.remove('translate-y-0', 'opacity-100');
+              successMsg.classList.add('-translate-y-full', 'opacity-0');
+              setTimeout(() => successMsg.classList.add('hidden'), 300);
+            }, 3000);
           } else {
             alert('Xatolik yuz berdi: ' + (data.error || 'Noma\'lum xato'));
           }

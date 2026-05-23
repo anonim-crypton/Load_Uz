@@ -6,9 +6,10 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { StatusBar, View, ActivityIndicator, StyleSheet, Text, Modal, Alert, Platform, TouchableOpacity } from 'react-native';
+import { StatusBar, View, ActivityIndicator, StyleSheet, Text, Modal, Alert, Platform, TouchableOpacity, AppState, AppStateStatus } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import messaging from '@react-native-firebase/messaging';
 import LinearGradient from 'react-native-linear-gradient';
 import { ShieldAlert } from 'lucide-react-native';
 import { API_URL } from './src/lib/config';
@@ -52,6 +53,28 @@ const fetchWithTimeout = async (url: string, options: any = {}, timeout = 60000)
 function AppContent() {
   // state: 'loading' | 'intro' | 'welcome' | 'phone' | 'otp' | 'create_password' | 'pin_setup' | 'pin_entry' | 'login' | 'success' | 'role' | 'register' | 'final' | 'main'
   const [currentScreen, setCurrentScreen] = useState<'loading' | 'intro' | 'welcome' | 'phone' | 'otp' | 'create_password' | 'pin_setup' | 'pin_entry' | 'login' | 'success' | 'role' | 'register' | 'final' | 'main'>('loading');
+
+  // Sync Firebase Topics
+  useEffect(() => {
+    const syncFCM = async () => {
+      try {
+        await messaging().requestPermission();
+        if (userData?.role === 'driver') {
+          await messaging().subscribeToTopic('drivers');
+          await messaging().unsubscribeFromTopic('clients');
+        } else if (userData?.role === 'user') {
+          await messaging().subscribeToTopic('clients');
+          await messaging().unsubscribeFromTopic('drivers');
+        } else {
+          await messaging().subscribeToTopic('all');
+        }
+      } catch (err) {
+        console.warn('FCM ulanishda xato (bu normal):', err);
+      }
+    };
+    syncFCM();
+  }, [userData?.role]);
+
   const [isGlobalLoading, setIsGlobalLoading] = useState(false);
   const [phoneNumber, setPhoneNumber] = useState('');
   const [selectedRole, setSelectedRole] = useState<'driver' | 'user'>('user');
@@ -75,6 +98,7 @@ function AppContent() {
   // Device management states
   const [deviceId, setDeviceId] = useState('');
   const [isBlocked, setIsBlocked] = useState(false);
+  const [isFrozen, setIsFrozen] = useState(false);
   const [showBlockedSupport, setShowBlockedSupport] = useState(false);
 
   useEffect(() => {
@@ -117,6 +141,12 @@ function AppContent() {
           } else {
             setIsBlocked(false);
           }
+          if (data.is_frozen) {
+            setIsFrozen(true);
+          } else {
+            setIsFrozen(false);
+          }
+          
           if (data.is_logged_out) {
             // Only force logout if the user is actually logged into an account
             if (userData?.phoneNumber) {
@@ -514,6 +544,17 @@ function AppContent() {
               onClose={() => setShowBlockedSupport(false)}
             />
           </Modal>
+        </View>
+      )}
+
+      {/* Frozen Device Overlay */}
+      {isFrozen && !isBlocked && (
+        <View style={styles.blockedOverlay}>
+          <ShieldAlert color="#FF9500" size={80} strokeWidth={1.5} />
+          <Text style={[styles.blockedTitle, { color: '#FF9500' }]}>TEXNIK UZILISH</Text>
+          <Text style={styles.blockedText}>
+            Hozirda ilovada texnik ishlar olib borilmoqda. Iltimos, birozdan so'ng qayta urinib ko'ring!
+          </Text>
         </View>
       )}
 

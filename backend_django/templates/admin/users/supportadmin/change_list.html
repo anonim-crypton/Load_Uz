@@ -1,0 +1,87 @@
+{% extends "admin/change_list.html" %}
+{% load static %}
+
+{% block extrastyle %}
+{{ block.super }}
+<style>
+    /* Django default header va sidebar'ni yashirish */
+    #header { display: none !important; }
+    #nav-sidebar { display: none !important; }
+    
+    /* Contentni chapga tekislash */
+    #main, .main.shifted {
+        margin-left: 0 !important;
+    }
+    
+    /* Qo'shish (Add) tugmasini kattalashtirish va chiroyli qilish */
+    .object-tools {
+        margin-top: 10px;
+        margin-bottom: 20px;
+    }
+    .object-tools a.addlink {
+        padding: 14px 28px !important;
+        font-size: 16px !important;
+        font-weight: 800 !important;
+        font-family: 'Outfit', sans-serif !important;
+        background: linear-gradient(135deg, #8b5cf6 0%, #6d28d9 100%) !important;
+        color: white !important;
+        border-radius: 16px !important;
+        box-shadow: 0 10px 15px -3px rgba(109, 40, 217, 0.4) !important;
+        transition: all 0.3s ease !important;
+        display: inline-flex !important;
+        align-items: center !important;
+    }
+    .object-tools a.addlink:hover {
+        transform: translateY(-3px) scale(1.02) !important;
+        box-shadow: 0 15px 20px -5px rgba(109, 40, 217, 0.5) !important;
+        background: linear-gradient(135deg, #7c3aed 0%, #5b21b6 100%) !important;
+    }
+    
+    /* Orqa fon va umumiy dizayn */
+    #content {
+        padding: 20px 40px !important;
+    }
+    #changelist {
+        border: none !important;
+        border-radius: 16px !important;
+        box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05) !important;
+        overflow: hidden !important;
+    }
+</style>
+{% endblock %}
+
+{% block result_list %}
+<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 24px; padding: 24px 0; font-family: 'Outfit', sans-serif;">
+    {% for admin_user in cl.result_list %}
+    <div style="background: white; border-radius: 20px; padding: 30px 20px; text-align: center; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.05), 0 8px 10px -6px rgba(0,0,0,0.01); border: 1px solid #f3f4f6; transition: all 0.3s ease;" onmouseover="this.style.transform='translateY(-4px)'; this.style.boxShadow='0 20px 25px -5px rgba(0,0,0,0.1)';" onmouseout="this.style.transform='none'; this.style.boxShadow='0 10px 25px -5px rgba(0,0,0,0.05), 0 8px 10px -6px rgba(0,0,0,0.01)';">
+        
+        <!-- Avatar -->
+        <div style="width: 80px; height: 80px; border-radius: 24px; background: linear-gradient(135deg, #f5f3ff 0%, #ede9fe 100%); display: flex; align-items: center; justify-content: center; margin: 0 auto 20px; border: 2px solid #ddd6fe;">
+            <svg style="width: 40px; height: 40px; color: #8b5cf6;" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+            </svg>
+        </div>
+        
+        <!-- Info -->
+        <h3 style="font-size: 20px; font-weight: 800; color: #111827; margin: 0 0 8px 0; letter-spacing: -0.5px;">{{ admin_user.phone_number }}</h3>
+        
+        <div style="display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 24px; color: #6b7280; font-size: 14px; font-weight: 600;">
+            <svg style="width: 16px; height: 16px;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" /></svg>
+            <span style="letter-spacing: 2px; margin-top: 3px;">••••••••</span>
+        </div>
+        
+        <!-- Action Buttons -->
+        <div style="display: flex; gap: 12px; justify-content: center;">
+            <a href="{{ admin_user.id }}/change/" style="flex: 1; padding: 12px; background: #f3f4f6; color: #374151; font-weight: 700; font-size: 13px; text-decoration: none; border-radius: 12px; transition: background 0.2s;" onmouseover="this.style.background='#e5e7eb'" onmouseout="this.style.background='#f3f4f6'">Tahrirlash</a>
+            <a href="{{ admin_user.id }}/delete/" style="flex: 1; padding: 12px; background: #fef2f2; color: #ef4444; font-weight: 700; font-size: 13px; text-decoration: none; border-radius: 12px; transition: background 0.2s;" onmouseover="this.style.background='#fee2e2'" onmouseout="this.style.background='#fef2f2'">O'chirish</a>
+        </div>
+    </div>
+    {% empty %}
+    <div style="grid-column: 1 / -1; text-align: center; padding: 60px 20px; background: white; border-radius: 20px; border: 2px dashed #e5e7eb;">
+        <svg style="width: 60px; height: 60px; color: #9ca3af; margin: 0 auto 16px;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
+        <h3 style="font-size: 18px; font-weight: 800; color: #374151; margin-bottom: 8px;">Hozircha adminlar yo'q</h3>
+        <p style="color: #6b7280; font-weight: 500; font-size: 14px;">Yangi admin qo'shish uchun tepadagi tugmadan foydalaning</p>
+    </div>
+    {% endfor %}
+</div>
+{% endblock %}

@@ -67,11 +67,18 @@ class Notification(models.Model):
         ('app', 'In-app Notification'),
         ('both', 'Ikkalasi ham'),
     )
+    TARGET_CHOICES = (
+        ('all', 'Barchaga'),
+        ('drivers', 'Faqat Haydovchilarga'),
+        ('clients', 'Faqat Mijozlarga'),
+    )
     
     title = models.CharField(max_length=255)
     content = models.TextField()
+    image_url = models.URLField(max_length=500, blank=True, null=True, help_text="Bildirishnoma rasmi manzili")
+    target_group = models.CharField(max_length=20, choices=TARGET_CHOICES, default='all', help_text="Bildirishnoma kimlarga borishi")
     notification_type = models.CharField(max_length=10, choices=TYPE_CHOICES, default='app')
-    target_users = models.ManyToManyField(User, related_name='notifications', blank=True, help_text="Bo'sh qolsa barchaga yuboriladi")
+    target_users = models.ManyToManyField(User, related_name='notifications', blank=True, help_text="Siz guruhni tanlasangiz, bu joyni bo'sh qoldiring")
     created_at = models.DateTimeField(auto_now_add=True)
     is_sent = models.BooleanField(default=False)
 

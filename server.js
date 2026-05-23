@@ -17,7 +17,8 @@ app.use(cors());
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
 // MongoDB Connection & Configuration
-mongoose.set('bufferCommands', false); // Mongoose buyruqlari disconnected holatda qolib ketmasligi uchun
+// BufferCommands default holatida qoldiriladi, ulanishgacha kelgan xabarlar asrab turiladi
+mongoose.set('bufferCommands', true);
 
 const cloudMongoURI = 'mongodb+srv://ozodbekusmonqulov7777_db_user:auKevoO44jU2xnlP@cluster0.zpvm8ls.mongodb.net/tezkor_yukchi?retryWrites=true&w=majority&appName=Cluster0';
 
@@ -30,6 +31,7 @@ mongoose.connect(cloudMongoURI)
 // Helper to normalize phone numbers to clean 12-digit string
 function normalizePhone(phone) {
   if (!phone) return '';
+  if (phone === 'support') return 'support';
   let cleaned = phone.replace(/\D/g, '');
   if (cleaned.length === 9) {
     cleaned = '998' + cleaned;
@@ -622,8 +624,12 @@ app.post('/api/users/status', async (req, res) => {
 // Send a chat message
 app.post('/api/messages', async (req, res) => {
   try {
+    console.log('--- YOKI XABAR KELDI ---');
+    console.log('Incoming Payload:', req.body);
+    
     const { chatId, senderPhone, senderName, receiverPhone, receiverName, text, media, language } = req.body;
     if (!chatId || !senderPhone || !receiverPhone) {
+      console.log('ERROR: Yetersiz malumot', req.body);
       return res.status(400).json({ error: "Suhbat xonasi va telefon raqamlari talab etiladi" });
     }
 
@@ -639,11 +645,113 @@ app.post('/api/messages', async (req, res) => {
       language: language || ''
     });
 
+    console.log('Normalized Message Data:', message.toObject());
+
     await message.save();
+    console.log('XABAR MUVAFFAQIYATLI SAQLANDI:', message._id);
     res.status(201).json(message);
   } catch (err) {
-    console.error('Send message error:', err);
-    res.status(500).json({ error: "Xabarni yuborishda xatolik" });
+    console.error('---- XABAR SAQLASHDA XATOLIK ----');
+    console.error('Error Details:', err);
+    res.status(500).json({ error: 'Server xatosi', details: err.message });
+  }
+});
+
+// Admin Push Notification API (Sends FCM Push + Saves to Django DB logic or MongoDB)
+const adminFCM = require('firebase-admin');
+try {
+  // If user has firebase-admin.json, they should place it in the root directory
+  // Example: adminFCM.initializeApp({ credential: adminFCM.credential.cert(require('./firebase-admin.json')) });
+  // Below we try to initialize with default credentials if available
+  if (!adminFCM.apps.length) {
+    adminFCM.initializeApp();
+  }
+} catch (e) {
+  console.log("Firebase Admin topilmadi, iltimos ulab qo'ying.");
+}
+
+app.post('/api/admin/push-notification', async (req, res) => {
+  try {
+    const { title, message, imageUrl, targetGroup } = req.body;
+    
+    if (!title || !message) {
+      return res.status(400).json({ error: "Sarlavha va matn kiritilishi shart!" });
+    }
+
+    // Determine FCM Topic based on targetGroup
+    let topic = 'all';
+    if (targetGroup === 'drivers') topic = 'drivers';
+    if (targetGroup === 'clients') topic = 'clients';
+
+    // Firebase Push Message Payload
+    const messagePayload = {
+      notification: {
+        title: title,
+        body: message,
+      },
+      topic: topic,
+    };
+    
+    if (imageUrl) {
+      messagePayload.notification.imageUrl = imageUrl;
+      messagePayload.android = {
+        notification: {
+          imageUrl: imageUrl
+        }
+      };
+      messagePayload.apns = {
+        payload: {
+          aps: {
+            'mutable-content': 1
+          }
+        },
+        fcm_options: {
+          image: imageUrl
+        }
+      };
+    }
+
+    let fcmResult = "Firebase topilmadi yoki ulanmagan.";
+    try {
+      if (adminFCM.apps.length) {
+        const response = await adminFCM.messaging().send(messagePayload);
+        fcmResult = response;
+        console.log('FCM Success:', response);
+      }
+    } catch (fcmErr) {
+      console.warn("FCM yuborishda xatolik:", fcmErr);
+      fcmResult = fcmErr.message;
+    }
+
+    // Since we also want this in Django DB (Notification Logs), we can trigger Django API or just save here if using same DB.
+    // For now, since Node.js mainly handles MongoDB, we assume Django will pull this or we can create a Notification model in Node.
+    // But since the user wants it in Django admin, we should make an HTTP request to Django's API to save the log, 
+    // or just rely on the existing sqlite3 direct access (which is hard).
+    // Let's create an HTTP call to Django backend to save it.
+    try {
+      const axios = require('axios');
+      await axios.post('http://127.0.0.1:8000/api/v1/users/admin-notification-log/', {
+        title, content: message, image_url: imageUrl, target_group: targetGroup, notification_type: 'app'
+      });
+    } catch (djangoErr) {
+      console.log("Django'ga saqlashda ulanish xatosi (muhim emas):", djangoErr.message);
+    }
+
+    res.json({ success: true, message: "Bildirishnoma tarmoqqa uzatildi!", fcm_log: fcmResult });
+  } catch (err) {
+    console.error('Push Notification API error:', err);
+    res.status(500).json({ error: "Bildirishnoma yuborishda xatolik yuz berdi" });
+  }
+});
+
+// Get all support messages for Inbox
+app.get('/api/messages/all/support_inbox', async (req, res) => {
+  try {
+    const messages = await Message.find({ chatId: 'support' }).sort({ createdAt: 1 });
+    res.json(messages);
+  } catch (err) {
+    console.error('Support inbox error:', err);
+    res.status(500).json({ error: "Inbox yuklashda xatolik" });
   }
 });
 
