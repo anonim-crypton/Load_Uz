@@ -8,3 +8,7 @@
 --- SECURITY AUDIT --- [2026-05-23 15:55:17,143] ERROR | Failed to sync devices: database is locked
 --- SECURITY AUDIT --- [2026-05-23 15:58:44,306] ERROR | Failed to sync devices: database is locked
 --- SECURITY AUDIT --- [2026-05-23 15:59:24,375] ERROR | Failed to sync devices: database is locked
+--- SECURITY AUDIT --- [2026-05-23 16:29:03,756] ERROR | Failed to sync devices: database is locked
+--- SECURITY AUDIT --- [2026-05-23 16:34:37,131] ERROR | Failed to sync devices: ('Connection aborted.', ConnectionResetError(10054, 'An existing connection was forcibly closed by the remote host', None, 10054, None))
+--- SECURITY AUDIT --- [2026-05-23 16:35:29,441] ERROR | Failed to sync devices: database is locked
+--- SECURITY AUDIT --- [2026-05-23 16:35:35,137] ERROR | Failed to sync devices: database is locked

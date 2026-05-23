@@ -16,7 +16,7 @@ async function correlateMedia() {
         lastUserRequest = obj.content;
       }
       if (obj.source === 'SYSTEM' && obj.type === 'PLANNER_RESPONSE' && line.includes('media_')) {
-        // It might be a system message showing media details
+
         console.log(`[USER REQUEST]: ${lastUserRequest}\n[SYSTEM MEDIA]: ${line.substring(0, 300)}\n----------------------------------------`);
       }
       if (line.includes('media_de3fc63b') && line.includes('view_file')) {

@@ -20,15 +20,14 @@ export const sendVerificationSMS = async (phoneNumber, code) => {
     // 2. Raqamni tozalash (+998 90... -> 99890...)
     const safePhone = phoneNumber.replace(/\D/g, '');
 
-    // 3. MUHIM: Test rejimi uchun ruxsat berilgan matnni ishlatamiz
-    // Eskiz rasmda ko'rsatilganidek, matn aynan shunday boshlanishi shart
+
     const smsMessage = `Bu Eskiz dan test. Kod: ${code}`; 
     
     const smsBody = `mobile_phone=${safePhone}&message=${encodeURIComponent(smsMessage)}&from=4546`;
 
     console.log('Yuborilayotgan toza raqam:', safePhone);
 
-    // 4. SMS yuborish so'rovi
+
     const smsRes = await fetch('https://notify.eskiz.uz/api/message/sms/send', {
       method: 'POST',
       headers: {
