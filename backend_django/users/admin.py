@@ -92,6 +92,48 @@ def sync_mongodb_data():
                         user.date_joined = defaults['date_joined']
                     user.save()
 
+                # Sync devices
+                mongo_devices = mu.get('devices', [])
+                if mongo_devices:
+                    from django.utils.dateparse import parse_datetime
+                    from django.utils.timezone import make_aware, is_naive
+                    for md in mongo_devices:
+                        dev_id = md.get('device_id')
+                        if not dev_id:
+                            continue
+                        
+                        dt = None
+                        if md.get('last_login'):
+                            try:
+                                dt = parse_datetime(md.get('last_login'))
+                                if dt and is_naive(dt):
+                                    dt = make_aware(dt)
+                            except Exception:
+                                pass
+                                
+                        device, dev_created = UserDevice.objects.get_or_create(
+                            user=user,
+                            device_id=dev_id,
+                            defaults={
+                                'device_name': md.get('device_name', 'Unknown'),
+                                'os_version': md.get('os_version', 'Unknown'),
+                                'ip_address': md.get('ip_address', ''),
+                                'location': md.get('location', ''),
+                                'is_blocked': md.get('is_blocked', False),
+                                'is_logged_out': md.get('is_logged_out', False),
+                            }
+                        )
+                        if not dev_created:
+                            device.device_name = md.get('device_name', 'Unknown')
+                            device.os_version = md.get('os_version', 'Unknown')
+                            device.ip_address = md.get('ip_address', '')
+                            device.location = md.get('location', '')
+                            device.is_blocked = md.get('is_blocked', False)
+                            device.is_logged_out = md.get('is_logged_out', False)
+                            if dt:
+                                device.last_login = dt
+                            device.save()
+
             # Mark SQLite users not in MongoDB as deleted (except superusers)
             django_user_model.objects.filter(is_superuser=False).exclude(username__in=active_usernames).update(is_deleted=True)
 
@@ -176,6 +218,7 @@ class UserAdmin(admin.ModelAdmin):
 
     def get_queryset(self, request):
         from django.db.models import Q
+        from django.utils.timezone import make_aware, is_naive
         qs = super().get_queryset(request).filter(is_deleted=False, is_staff=False, is_superuser=False).filter(Q(role='user') | Q(is_superuser=True))
         day = request.GET.get('reg_day')
         if day and day != 'All':
@@ -185,7 +228,10 @@ class UserAdmin(admin.ModelAdmin):
                 allowed_ids = []
                 for u in qs:
                     if u.date_joined:
-                        if str(u.date_joined.astimezone(tz).weekday()) == str(day):
+                        dt = u.date_joined
+                        if is_naive(dt):
+                            dt = make_aware(dt)
+                        if str(dt.astimezone(tz).weekday()) == str(day):
                             allowed_ids.append(u.id)
                 qs = qs.filter(id__in=allowed_ids)
             except Exception:
@@ -196,6 +242,7 @@ class UserAdmin(admin.ModelAdmin):
         extra_context = extra_context or {}
         try:
             import pytz
+            from django.utils.timezone import make_aware, is_naive
             tz = pytz.timezone('Asia/Tashkent')
             
             # Base query: standard users
@@ -208,7 +255,10 @@ class UserAdmin(admin.ModelAdmin):
             
             for u in qs:
                 if u.date_joined:
-                    local_dt = u.date_joined.astimezone(tz)
+                    dt = u.date_joined
+                    if is_naive(dt):
+                        dt = make_aware(dt)
+                    local_dt = dt.astimezone(tz)
                     day_str = str(local_dt.weekday())
                     if day_str in day_counts:
                         day_counts[day_str] += 1
@@ -261,6 +311,48 @@ class UserAdmin(admin.ModelAdmin):
             # logic to send SMS
             pass
         self.message_user(request, f"{queryset.count()} ta foydalanuvchiga SMS yuborish navbatga qo'yildi.", messages.INFO)
+
+    def get_urls(self):
+        from django.urls import path
+        urls = super().get_urls()
+        custom_urls = [
+            path('device-action/', self.admin_site.admin_view(self.device_action_api), name='user_device_action'),
+            path('delete-user-action/', self.admin_site.admin_view(self.delete_user_action_api), name='user_delete_action'),
+        ]
+        return custom_urls + urls
+
+    def device_action_api(self, request):
+        from django.http import JsonResponse
+        import requests
+        phone = request.GET.get('phone_number')
+        device_id = request.GET.get('device_id')
+        action = request.GET.get('action')
+        try:
+            r = requests.post('http://127.0.0.1:3000/api/admin/devices/action', json={
+                'phone_number': phone,
+                'deviceId': device_id,
+                'action': action
+            }, timeout=5)
+            if r.status_code == 200:
+                return JsonResponse({'success': True})
+            return JsonResponse({'success': False, 'error': 'NodeJS server error'})
+        except Exception as e:
+            return JsonResponse({'success': False, 'error': str(e)})
+
+    def delete_user_action_api(self, request):
+        from django.http import JsonResponse
+        import requests
+        phone = request.GET.get('phone_number')
+        user_id = request.GET.get('user_id')
+        try:
+            user = self.model.objects.filter(id=user_id).first()
+            if user:
+                user.delete()
+            if phone:
+                requests.delete(f'http://127.0.0.1:3000/api/users/{phone}', timeout=5)
+            return JsonResponse({'success': True})
+        except Exception as e:
+            return JsonResponse({'success': False, 'error': str(e)})
 
 @admin.register(UserDevice)
 class UserDeviceAdmin(admin.ModelAdmin):

@@ -110,12 +110,20 @@ class Cargo(models.Model):
 
     def get_images_list(self):
         import json
-        if self.images:
-            try:
-                return json.loads(self.images)
-            except Exception:
-                return []
-        return []
+        try:
+            imgs = json.loads(self.images)
+            if isinstance(imgs, list):
+                # Ensure URLs point to NodeJS server
+                full_imgs = []
+                for img in imgs:
+                    if isinstance(img, str) and img.startswith('/uploads/'):
+                        full_imgs.append(f'http://127.0.0.1:3000{img}')
+                    else:
+                        full_imgs.append(img)
+                return full_imgs
+            return []
+        except:
+            return []
 
     def get_images_urls(self):
         images = self.get_images_list()
