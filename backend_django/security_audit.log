@@ -12,3 +12,20 @@
 --- SECURITY AUDIT --- [2026-05-23 16:34:37,131] ERROR | Failed to sync devices: ('Connection aborted.', ConnectionResetError(10054, 'An existing connection was forcibly closed by the remote host', None, 10054, None))
 --- SECURITY AUDIT --- [2026-05-23 16:35:29,441] ERROR | Failed to sync devices: database is locked
 --- SECURITY AUDIT --- [2026-05-23 16:35:35,137] ERROR | Failed to sync devices: database is locked
+--- SECURITY AUDIT --- [2026-05-23 17:02:39,745] ERROR | Failed to sync devices: database is locked
+--- SECURITY AUDIT --- [2026-05-23 17:02:40,798] ERROR | Failed to sync devices: database is locked
+--- SECURITY AUDIT --- [2026-05-23 17:07:07,264] INFO | LOGIN SUCCESS: User +998952549886 logged in from Android Device (Support App) (127.0.0.1)
+--- SECURITY AUDIT --- [2026-05-23 17:16:26,360] WARNING | LOGIN FAILED: Invalid credentials for +998952549886
+--- SECURITY AUDIT --- [2026-05-23 17:16:34,380] INFO | LOGIN SUCCESS: User +998952549886 logged in from Android Device (Support App) (127.0.0.1)
+--- SECURITY AUDIT --- [2026-05-23 18:13:09,187] ERROR | Failed to sync devices: database is locked
+--- SECURITY AUDIT --- [2026-05-23 18:13:17,163] ERROR | Failed to sync devices: database is locked
+--- SECURITY AUDIT --- [2026-05-23 18:13:20,462] ERROR | Failed to sync devices: database is locked
+--- SECURITY AUDIT --- [2026-05-23 18:13:24,747] ERROR | Failed to sync devices: database is locked
+--- SECURITY AUDIT --- [2026-05-23 18:13:28,786] ERROR | Failed to sync devices: database is locked
+--- SECURITY AUDIT --- [2026-05-23 18:13:29,056] ERROR | Failed to sync devices: database is locked
+--- SECURITY AUDIT --- [2026-05-23 18:13:33,156] ERROR | Failed to sync devices: database is locked
+--- SECURITY AUDIT --- [2026-05-23 19:16:36,661] ERROR | Failed to sync devices: database is locked
+--- SECURITY AUDIT --- [2026-05-23 19:16:36,871] ERROR | Failed to sync devices: database is locked
+--- SECURITY AUDIT --- [2026-05-23 19:16:37,054] ERROR | Failed to sync devices: database is locked
+--- SECURITY AUDIT --- [2026-05-23 19:16:37,297] ERROR | Failed to sync devices: database is locked
+--- SECURITY AUDIT --- [2026-05-23 19:16:37,532] ERROR | Failed to sync devices: database is locked

@@ -96,6 +96,15 @@ mongoose.connection.once('open', async () => {
 
 const User = mongoose.model('User', UserSchema);
 
+// Admin Schema for Support App authentication
+const AdminSchema = new mongoose.Schema({
+  phone_number: { type: String, required: true },
+  password: { type: String, required: true },
+  name: { type: String, default: 'Support Admin' },
+  role: { type: String, default: 'support_admin' }
+});
+const Admin = mongoose.model('Admin', AdminSchema, 'admins');
+
 // Cargo (Order) Schema
 const CargoSchema = new mongoose.Schema({
   from_city: { type: String, required: true },
@@ -127,19 +136,33 @@ const CargoSchema = new mongoose.Schema({
 const Cargo = mongoose.model('Cargo', CargoSchema);
 
 // Message Schema for dynamic, persistent chat syncing
-const MessageSchema = new mongoose.Schema({
-  chatId: { type: String, required: true }, // e.g. 'chat_12345' or 'support'
+const UserMessageSchema = new mongoose.Schema({
+  chatId: { type: String, required: true },
   senderPhone: { type: String, required: true },
   senderName: { type: String, required: true },
   receiverPhone: { type: String, required: true },
   receiverName: { type: String, required: true },
   text: { type: String, default: '' },
-  media: { type: Array, default: [] }, // array of { uri: string, type: 'photo' | 'video' }
+  media: { type: Array, default: [] },
   unread: { type: Boolean, default: true },
   language: { type: String, default: '' }
 }, { timestamps: true });
 
-const Message = mongoose.model('Message', MessageSchema);
+const UserMessage = mongoose.model('UserMessage', UserMessageSchema, 'usersmessages');
+
+const SupportMessageSchema = new mongoose.Schema({
+  chatId: { type: String, required: true },
+  senderPhone: { type: String, required: true },
+  senderName: { type: String, required: true },
+  receiverPhone: { type: String, required: true },
+  receiverName: { type: String, required: true },
+  text: { type: String, default: '' },
+  media: { type: Array, default: [] },
+  unread: { type: Boolean, default: true },
+  language: { type: String, default: '' }
+}, { timestamps: true });
+
+const SupportMessage = mongoose.model('SupportMessage', SupportMessageSchema, 'supportmessages');
 
 // UserDevice Schema for tracking active sessions and device eviction/block
 const UserDeviceSchema = new mongoose.Schema({
@@ -292,6 +315,36 @@ app.post('/api/login', async (req, res) => {
   } catch (err) {
     console.error('Login error:', err);
     res.status(500).json({ error: "Tizimga kirishda xatolik yuz berdi" });
+  }
+});
+
+// Admin Login Route for Support App
+app.post('/api/admin/login', async (req, res) => {
+  try {
+    const { phone_number, password } = req.body;
+    const cleanPhone = normalizePhone(phone_number);
+    const phoneVariants = [cleanPhone, '+' + cleanPhone, '998' + cleanPhone.slice(-9)];
+    
+    const adminUser = await Admin.findOne({
+      phone_number: { $in: phoneVariants },
+      password: password
+    });
+
+    if (!adminUser) {
+      return res.status(400).json({ error: "Siz bu rolda mavjud emassiz yoki parol noto'g'ri!" });
+    }
+    
+    res.json({
+      success: true,
+      _id: adminUser._id,
+      phone_number: adminUser.phone_number,
+      name: adminUser.name,
+      role: adminUser.role,
+      access: adminUser._id // backward compatibility with JWT expectation
+    });
+  } catch (err) {
+    console.error('Admin Login error:', err);
+    res.status(500).json({ error: "Admin tizimiga kirishda xatolik yuz berdi" });
   }
 });
 
@@ -633,17 +686,59 @@ app.post('/api/messages', async (req, res) => {
       return res.status(400).json({ error: "Suhbat xonasi va telefon raqamlari talab etiladi" });
     }
 
-    const message = new Message({
+    // Process Base64 images in media array
+    let processedMedia = [];
+    if (media && Array.isArray(media)) {
+      for (let i = 0; i < media.length; i++) {
+        let item = media[i];
+        if (item && item.uri && typeof item.uri === 'string' && item.uri.startsWith('data:image')) {
+          try {
+            const result = await cloudinary.uploader.upload(item.uri, {
+              folder: 'tezkor_yukchi/chat_messages',
+              resource_type: 'image'
+            });
+            processedMedia.push({ uri: result.secure_url, type: item.type || 'photo' });
+          } catch (uploadError) {
+            console.error('Cloudinary upload error in chat, falling back to local:', uploadError);
+            try {
+              const base64Data = item.uri.replace(/^data:image\/\w+;base64,/, "");
+              const buffer = Buffer.from(base64Data, 'base64');
+              const fileName = `chat_${Date.now()}_${i}.jpg`;
+              const filePath = path.join(__dirname, 'uploads', fileName);
+              if (!fs.existsSync(path.join(__dirname, 'uploads'))) {
+                fs.mkdirSync(path.join(__dirname, 'uploads'), { recursive: true });
+              }
+              fs.writeFileSync(filePath, buffer);
+              processedMedia.push({ uri: `/uploads/${fileName}`, type: item.type || 'photo' });
+            } catch (fsError) {
+              console.error('Local fallback error in chat:', fsError);
+              processedMedia.push(item);
+            }
+          }
+        } else if (item) {
+          processedMedia.push(item);
+        }
+      }
+    }
+
+    const messageData = {
       chatId,
       senderPhone: normalizePhone(senderPhone),
       senderName,
       receiverPhone: normalizePhone(receiverPhone),
       receiverName,
       text: text || '',
-      media: media || [],
+      media: processedMedia,
       unread: true,
       language: language || ''
-    });
+    };
+
+    let message;
+    if (senderPhone === 'support') {
+      message = new SupportMessage(messageData);
+    } else {
+      message = new UserMessage(messageData);
+    }
 
     console.log('Normalized Message Data:', message.toObject());
 
@@ -747,7 +842,9 @@ app.post('/api/admin/push-notification', async (req, res) => {
 // Get all support messages for Inbox
 app.get('/api/messages/all/support_inbox', async (req, res) => {
   try {
-    const messages = await Message.find({ chatId: 'support' }).sort({ createdAt: 1 });
+    const uMsgs = await UserMessage.find({ chatId: 'support' });
+    const sMsgs = await SupportMessage.find({ chatId: 'support' });
+    const messages = [...uMsgs, ...sMsgs].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
     res.json(messages);
   } catch (err) {
     console.error('Support inbox error:', err);
@@ -760,12 +857,19 @@ app.get('/api/messages/:phone', async (req, res) => {
   try {
     const cleanPhone = normalizePhone(req.params.phone);
     const possiblePhones = [cleanPhone, '+' + cleanPhone];
-    const messages = await Message.find({
+    const uMsgs = await UserMessage.find({
       $or: [
         { senderPhone: { $in: possiblePhones } },
         { receiverPhone: { $in: possiblePhones } }
       ]
-    }).sort({ createdAt: 1 }); // Sort chronologically ascending
+    });
+    const sMsgs = await SupportMessage.find({
+      $or: [
+        { senderPhone: { $in: possiblePhones } },
+        { receiverPhone: { $in: possiblePhones } }
+      ]
+    });
+    const messages = [...uMsgs, ...sMsgs].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
     res.json(messages);
   } catch (err) {
     console.error('Get messages error:', err);
@@ -776,7 +880,9 @@ app.get('/api/messages/:phone', async (req, res) => {
 // Admin endpoint to get all messages for sync
 app.get('/api/admin/messages', async (req, res) => {
   try {
-    const messages = await Message.find({}).sort({ createdAt: -1 });
+    const uMsgs = await UserMessage.find({});
+    const sMsgs = await SupportMessage.find({});
+    const messages = [...uMsgs, ...sMsgs].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
     res.json(messages);
   } catch (err) {
     console.error('Get admin messages error:', err);
@@ -787,14 +893,26 @@ app.get('/api/admin/messages', async (req, res) => {
 // Mark all messages in a chat room as read
 app.put('/api/messages/read', async (req, res) => {
   try {
-    const { chatId, receiverPhone } = req.body;
+    const { chatId, receiverPhone, senderPhone } = req.body;
     if (!chatId || !receiverPhone) {
       return res.status(400).json({ error: "Suhbat xonasi va qabul qiluvchi telefon raqami talab etiladi" });
     }
 
     const cleanPhone = normalizePhone(receiverPhone);
-    await Message.updateMany(
-      { chatId, receiverPhone: { $in: [cleanPhone, '+' + cleanPhone] }, unread: true },
+    
+    // If senderPhone is provided, only mark messages from that sender to this receiver as read
+    const filter: any = { chatId, receiverPhone: { $in: [cleanPhone, '+' + cleanPhone] }, unread: true };
+    if (senderPhone) {
+      const cleanSender = normalizePhone(senderPhone);
+      filter.senderPhone = { $in: [cleanSender, '+' + cleanSender] };
+    }
+
+    await UserMessage.updateMany(
+      filter,
+      { $set: { unread: false } }
+    );
+    await SupportMessage.updateMany(
+      filter,
       { $set: { unread: false } }
     );
     res.json({ success: true });
@@ -974,12 +1092,19 @@ app.post('/api/admin/typing', (req, res) => {
 // Admin endpoint to fetch support messages
 app.get('/api/admin/messages', async (req, res) => {
   try {
-    const messages = await Message.find({
+    const uMsgs = await UserMessage.find({
       $or: [
         { senderPhone: 'support' },
         { receiverPhone: 'support' }
       ]
-    }).sort({ createdAt: -1 });
+    });
+    const sMsgs = await SupportMessage.find({
+      $or: [
+        { senderPhone: 'support' },
+        { receiverPhone: 'support' }
+      ]
+    });
+    const messages = [...uMsgs, ...sMsgs].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
     res.json(messages);
   } catch (err) {
     console.error('Get admin messages error:', err);

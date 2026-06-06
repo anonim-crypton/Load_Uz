@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Load.uz Figma Screens (Pixel Perfect)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.cdnfonts.com/css/sf-pro-display" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'SF Pro Display', sans-serif;
+      background-color: #1E1E1E;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 50px;
+      padding: 50px;
+      justify-content: center;
+    }
+    .screen {
+      width: 375px;
+      height: 812px;
+      background-color: #ffffff;
+      border-radius: 40px;
+      overflow: hidden;
+      position: relative;
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+      border: 8px solid #000;
+      display: flex;
+      flex-direction: column;
+    }
+    /* Loading Overlay */
+    .overlay-bg { background-color: rgba(0, 0, 0, 0.4); }
+    /* Welcome Screen styles */
+    .welcome-card {
+      background-color: #ffffff;
+      border-radius: 20px;
+      box-shadow: 0 6px 16px rgba(142, 91, 220, 0.1);
+      border: 1px solid rgba(142, 91, 220, 0.1);
+    }
+    .personal-btn {
+      border: 2px solid rgba(142, 91, 220, 0.25);
+    }
+    .gradient-btn {
+      background: linear-gradient(to right, #8E5BDC, #6C4AB5);
+    }
+    .login-gradient-btn {
+      background: linear-gradient(to right, #8E5BDC, #5856D6);
+      box-shadow: 0 6px 10px rgba(88, 86, 214, 0.25);
+    }
+    .input-shadow {
+      box-shadow: 0 4px 10px rgba(142, 91, 220, 0.04);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 1. LoadingScreen -->
+  <div class="screen bg-black relative">
+    <!-- Simulating background image -->
+    <div class="absolute inset-0 bg-cover bg-center" style="background-image: url('https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?q=80&w=1000&auto=format&fit=crop');"></div>
+    <div class="absolute inset-0 overlay-bg flex flex-col items-center justify-center">
+      <!-- Activity Indicator SVG -->
+      <svg class="animate-spin h-10 w-10 text-[#8b5cf6]" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+      </svg>
+      <span class="text-white mt-4 text-[16px] font-bold" style="font-family: 'Outfit', sans-serif;">Ilova yuklanmoqda...</span>
+    </div>
+  </div>
+
+  <!-- 2. WelcomeScreen -->
+  <div class="screen bg-white">
+    <div class="flex-1 flex flex-col justify-center items-center px-[22px] pb-2.5">
+      <h1 class="text-[32px] font-[800] text-[#1A1A2E] tracking-[0.3px] mb-2 text-center">Xush kelibsiz!</h1>
+      <p class="text-[14px] text-[#8E8E93] text-center px-5 leading-5 font-[400]">Load.uz — Yuk tashish va logistika platformasi</p>
+      
+      <div class="flex flex-row items-center mt-6 w-[60%] gap-2">
+        <div class="flex-1 h-[1px] bg-[rgba(142,91,220,0.2)]"></div>
+        <div class="w-[6px] h-[6px] rounded-full bg-[#8E5BDC] opacity-50"></div>
+        <div class="flex-1 h-[1px] bg-[rgba(142,91,220,0.2)]"></div>
+      </div>
+    </div>
+
+    <div class="w-full pb-2 px-[22px]">
+      <div class="welcome-card mb-4">
+        <p class="text-[11px] font-[700] text-[#8E8E93] uppercase tracking-[1px] px-[18px] pt-[14px] pb-[10px]">Hisobingizga kiring</p>
+        
+        <div class="mx-3 mb-3 rounded-[14px] overflow-hidden">
+          <div class="flex flex-row items-center py-[14px] px-[16px] h-[56px] personal-btn rounded-[14px] bg-white">
+            <div class="w-[32px] h-[32px] rounded-[10px] bg-[rgba(142,91,220,0.1)] flex justify-center items-center mr-3">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M12 2C9.38 2 7.25 4.13 7.25 6.75C7.25 9.32 9.26 11.4 11.88 11.49C11.96 11.48 12.04 11.48 12.1 11.49C14.73 11.4 16.74 9.32 16.75 6.75C16.75 4.13 14.62 2 12 2Z" fill="#8E5BDC" /><path d="M17.08 14.1499C14.29 12.2899 9.73996 12.2899 6.92996 14.1499C5.65996 14.9999 4.95996 16.1499 4.95996 17.3799C4.95996 18.6099 5.65996 19.7499 6.91996 20.5899C8.31996 21.5299 10.16 21.9999 12 21.9999C13.84 21.9999 15.68 21.5299 17.08 20.5899C18.34 19.7399 19.04 18.5999 19.04 17.3599C19.03 16.1299 18.34 14.9899 17.08 14.1499Z" fill="#8E5BDC" /></svg>
+            </div>
+            <span class="flex-1 text-[15px] font-[700] text-[#8E5BDC] tracking-[0.2px]">Shaxsiy hisobga kirish</span>
+            <div class="opacity-70">
+              <svg width="16" height="16" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6" stroke="rgba(142, 91, 220, 0.6)" stroke-width="2.5" stroke-linecap="round" fill="none" /></svg>
+            </div>
+          </div>
+        </div>
+
+        <div class="h-[1px] bg-[rgba(229,229,234,0.8)] mx-3 mb-3"></div>
+
+        <div class="mx-3 mb-3 rounded-[14px] overflow-hidden">
+          <div class="flex flex-row items-center py-[14px] px-[16px] h-[56px] bg-[#F0F4FF] rounded-[14px]">
+            <div class="w-[32px] h-[32px] rounded-[10px] bg-[rgba(0,122,255,0.15)] flex justify-center items-center mr-3">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M15.51 2.83008H8.49C6 2.83008 5.45 4.07008 5.13 5.59008L4 11.0001H20L18.87 5.59008C18.55 4.07008 18 2.83008 15.51 2.83008Z" stroke="#007AFF" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /><path d="M21.99 19.82C22.1 20.99 21.16 22 19.96 22H18.08C17 22 16.85 21.54 16.66 20.97L16.46 20.37C16.18 19.55 16 19 14.56 19H9.43998C7.99998 19 7.78998 19.62 7.53998 20.37L7.33998 20.97C7.14998 21.54 6.99998 22 5.91998 22H4.03998C2.83998 22 1.89998 20.99 2.00998 19.82L2.56998 13.73C2.70998 12.23 2.99998 11 5.61998 11H18.38C21 11 21.29 12.23 21.43 13.73L21.99 19.82Z" stroke="#007AFF" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /><path d="M4 8H3" stroke="#007AFF" stroke-width="1.5" stroke-linecap="round" /><path d="M21 8H20" stroke="#007AFF" stroke-width="1.5" stroke-linecap="round" /><path d="M12 3V5" stroke="#007AFF" stroke-width="1.5" stroke-linecap="round" /><path d="M10.5 5H13.5" stroke="#007AFF" stroke-width="1.5" stroke-linecap="round" /><path d="M6 15H9" stroke="#007AFF" stroke-width="1.5" stroke-linecap="round" /><path d="M15 15H18" stroke="#007AFF" stroke-width="1.5" stroke-linecap="round" /></svg>
+            </div>
+            <span class="flex-1 text-[15px] font-[700] text-[#007AFF] tracking-[0.2px]">Haydovchi hisobiga kirish</span>
+            <div class="opacity-70">
+              <svg width="16" height="16" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6" stroke="rgba(0, 122, 255, 0.6)" stroke-width="2.5" stroke-linecap="round" fill="none" /></svg>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex flex-row items-center my-4 gap-[10px]">
+        <div class="flex-1 h-[1px] bg-[#E5E5EA]"></div>
+        <span class="text-[13px] text-[#8E8E93] font-[500]">yoki</span>
+        <div class="flex-1 h-[1px] bg-[#E5E5EA]"></div>
+      </div>
+
+      <div class="rounded-[20px] shadow-[0_4px_12px_rgba(142,91,220,0.12)] overflow-hidden mb-8">
+        <div class="gradient-btn flex flex-row items-center p-4 gap-3">
+          <div class="w-[44px] h-[44px] rounded-[14px] bg-[rgba(255,255,255,0.2)] flex justify-center items-center">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M12 2C9.38 2 7.25 4.13 7.25 6.75C7.25 9.32 9.26 11.4 11.88 11.49C11.96 11.48 12.04 11.48 12.1 11.49C14.73 11.4 16.74 9.32 16.75 6.75C16.75 4.13 14.62 2 12 2Z" fill="#ffffff" /><path d="M17.08 14.1499C14.29 12.2899 9.73996 12.2899 6.92996 14.1499C5.65996 14.9999 4.95996 16.1499 4.95996 17.3799C4.95996 18.6099 5.65996 19.7499 6.91996 20.5899C8.31996 21.5299 10.16 21.9999 12 21.9999C13.84 21.9999 15.68 21.5299 17.08 20.5899C18.34 19.7399 19.04 18.5999 19.04 17.3599C19.03 16.1299 18.34 14.9899 17.08 14.1499ZM14 18.1299H12.75V19.3799C12.75 19.7899 12.41 20.1299 12 20.1299C11.59 20.1299 11.25 19.7899 11.25 19.3799V18.1299H9.99996C9.58996 18.1299 9.24996 17.7899 9.24996 17.3799C9.24996 16.9699 9.58996 16.6299 9.99996 16.6299H11.25V15.3799C11.25 14.9699 11.59 14.6299 12 14.6299C12.41 14.6299 12.75 14.9699 12.75 15.3799V16.6299H14C14.41 16.6299 14.75 16.9699 14.75 17.3799C14.75 17.7899 14.41 18.1299 14 18.1299Z" fill="#ffffff" /></svg>
+          </div>
+          <div class="flex-1">
+            <p class="text-[15px] font-[800] text-white mb-[2px]">Yangi hisob yaratish</p>
+            <p class="text-[12px] font-[500] text-[rgba(255,255,255,0.75)]">Ro'yxatdan o'tish</p>
+          </div>
+          <div class="bg-white px-[10px] py-[4px] rounded-[20px]">
+            <span class="text-[#8E5BDC] text-[11px] font-[700]">Bepul</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. LoginScreen -->
+  <div class="screen bg-[#FAFAFC] pt-[50px] px-6">
+    <div class="flex flex-row items-center mb-[15px] -ml-[4px]">
+      <div class="p-2 -ml-2">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M19 12H5M12 19l-7-7 7-7" stroke="#8E5BDC" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </div>
+    </div>
+
+    <div class="mb-[25px]">
+      <h1 class="text-[30px] font-[800] text-[#1A1A1A] mb-2 tracking-[0.5px]">Kirish</h1>
+      <p class="text-[14px] text-[#8E8E93] leading-5 font-[400]">Tizimga kirish uchun telefon raqamingiz va parolingizni kiriting.</p>
+    </div>
+
+    <div class="flex flex-row items-center bg-white rounded-[12px] px-[14px] h-[50px] input-shadow border-[1.5px] border-transparent mb-[14px]">
+      <div class="mr-[10px]">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" stroke="#A0A0A0" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </div>
+      <div class="flex-1 flex flex-row items-center h-full">
+        <span class="text-[15px] font-[700] text-[#8E8E93] mr-2">+998</span>
+        <div class="w-[1px] h-[18px] bg-[#E5E5EA] mr-[10px]"></div>
+        <span class="flex-1 text-[15px] font-[600] text-[#C7C7CC]">00 000-00-00</span>
+      </div>
+    </div>
+
+    <div class="flex flex-row items-center bg-white rounded-[12px] px-[14px] h-[50px] input-shadow border-[1.5px] border-transparent">
+      <div class="mr-[10px]">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><rect x="3" y="11" width="18" height="11" rx="2" ry="2" stroke="#A0A0A0" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M7 11V7a5 5 0 0 1 10 0v4" stroke="#A0A0A0" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </div>
+      <span class="flex-1 text-[15px] font-[600] text-[#C7C7CC]">Parol</span>
+      <div class="p-1">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" stroke="#A0A0A0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="12" r="3" stroke="#A0A0A0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </div>
+    </div>
+
+    <div class="self-end mt-3">
+      <span class="text-[#8E5BDC] text-[13px] font-[600]">Parolni unutdingizmi?</span>
+    </div>
+
+    <div class="flex-1"></div>
+
+    <div class="login-gradient-btn h-[52px] rounded-[26px] flex justify-center items-center mb-[40px]">
+      <span class="text-white text-[16px] font-[700] tracking-[0.5px]">Kirish</span>
+    </div>
+  </div>
+
+  <!-- 4. MainTabScreen (Home) -->
+  <div class="screen bg-[#F5F7FA]">
+    <!-- Header -->
+    <div class="bg-white rounded-b-[24px] shadow-[0_4px_15px_rgba(0,0,0,0.03)] px-5 pt-12 pb-5 z-10 relative border-b border-gray-100">
+      <div class="flex flex-row justify-between items-center mb-5">
+        <div>
+          <p class="text-[13px] text-gray-500 font-[500] mb-0.5">Xush kelibsiz,</p>
+          <h1 class="text-[20px] font-[700] text-[#1e293b]">Azizbek Tursunov</h1>
+        </div>
+        <div class="w-[45px] h-[45px] rounded-full border-2 border-[#8E5BDC] p-[2px]">
+          <div class="w-full h-full bg-gray-200 rounded-full overflow-hidden">
+            <img src="https://ui-avatars.com/api/?name=Aziz&background=8E5BDC&color=fff" class="w-full h-full object-cover">
+          </div>
+        </div>
+      </div>
+      
+      <div class="flex flex-row bg-[#f8fafc] rounded-xl p-1 shadow-inner border border-gray-100">
+        <div class="flex-1 bg-white rounded-lg py-2 shadow-sm border border-gray-100 flex items-center justify-center">
+          <span class="text-[#8E5BDC] font-[600] text-[14px]">Faol yuklar</span>
+        </div>
+        <div class="flex-1 py-2 flex items-center justify-center">
+          <span class="text-gray-500 font-[500] text-[14px]">Tarix</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Content Area -->
+    <div class="flex-1 p-5 overflow-y-auto">
+      <h2 class="text-[17px] font-[700] text-[#1e293b] mb-4">Aktiv yuklar</h2>
+      
+      <div class="bg-white rounded-[20px] shadow-[0_8px_20px_rgba(0,0,0,0.04)] border border-gray-100 p-5 mb-5 relative overflow-hidden">
+        <div class="absolute top-0 left-0 w-1 h-full bg-[#8E5BDC]"></div>
+        
+        <div class="flex flex-row justify-between items-start mb-4">
+          <div>
+            <span class="text-[12px] font-[600] text-[#8E5BDC] bg-purple-50 px-2.5 py-1 rounded-md uppercase">Kutilyapti</span>
+            <p class="text-[13px] text-gray-400 mt-2">Bugun, 14:30</p>
+          </div>
+          <span class="text-[18px] font-[700] text-[#1e293b]">1 200 000 UZS</span>
+        </div>
+        
+        <div class="flex flex-row">
+          <div class="flex flex-col items-center mr-4 mt-1">
+            <div class="w-3.5 h-3.5 rounded-full border-2 border-[#3b82f6] bg-white z-10"></div>
+            <div class="w-[2px] h-[35px] bg-gray-200 -my-1"></div>
+            <div class="w-3.5 h-3.5 rounded-full border-2 border-[#ef4444] bg-white z-10"></div>
+          </div>
+          <div class="flex-1">
+            <div class="mb-5">
+              <p class="text-[15px] font-[700] text-[#1e293b]">Toshkent</p>
+              <p class="text-[13px] text-gray-500">Chilonzor, O'rikzor bozori</p>
+            </div>
+            <div>
+              <p class="text-[15px] font-[700] text-[#1e293b]">Farg'ona</p>
+              <p class="text-[13px] text-gray-500">Qo'qon shahar markazi</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="h-[1px] bg-gray-100 my-4"></div>
+        <div class="flex flex-row justify-between items-center text-gray-500 text-[13px]">
+          <div class="flex flex-row items-center">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" class="mr-1.5"><path d="M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>5 tonna (Isuzu)</span>
+          </div>
+          <span class="font-[500]">~320 km</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom Navigation Bar -->
+    <div class="h-[80px] bg-white rounded-t-[24px] shadow-[0_-5px_20px_rgba(0,0,0,0.03)] border-t border-gray-100 flex flex-row justify-around items-center px-2 pb-5">
+      <div class="flex flex-col items-center">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" stroke="#8E5BDC" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><polyline points="9 22 9 12 15 12 15 22" stroke="#8E5BDC" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span class="text-[11px] font-[600] text-[#8E5BDC] mt-1.5">Asosiy</span>
+      </div>
+      <div class="flex flex-col items-center">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none"><rect x="3" y="4" width="18" height="18" rx="2" ry="2" stroke="#94a3b8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><line x1="16" y1="2" x2="16" y2="6" stroke="#94a3b8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><line x1="8" y1="2" x2="8" y2="6" stroke="#94a3b8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><line x1="3" y1="10" x2="21" y2="10" stroke="#94a3b8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span class="text-[11px] font-[500] text-[#94a3b8] mt-1.5">Mening yuklarim</span>
+      </div>
+      <div class="flex flex-col items-center">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" stroke="#94a3b8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="7" r="4" stroke="#94a3b8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span class="text-[11px] font-[500] text-[#94a3b8] mt-1.5">Profil</span>
+      </div>
+    </div>
+  </div>
+
+</body>
+</html>

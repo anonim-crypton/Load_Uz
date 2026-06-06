@@ -29,6 +29,21 @@ import { CreatePasswordScreen } from './src/screens/CreatePasswordScreen';
 import { PinCodeScreen } from './src/screens/PinCodeScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
 import MainTabScreen from './src/screens/MainTabScreen';
+import { MaintenanceScreen } from './src/screens/MaintenanceScreen';
+
+// Global font override
+interface TextWithDefaultProps extends React.FC<TextProps> {
+  defaultProps?: TextProps;
+}
+const CustomText = Text as unknown as TextWithDefaultProps;
+if (!CustomText.defaultProps) {
+  CustomText.defaultProps = {};
+}
+CustomText.defaultProps.style = [
+  { fontFamily: 'SF-Pro-Display-Semibold' }
+];
+
+const { width } = Dimensions.get('window');
 
 const fetchWithTimeout = async (url: string, options: any = {}, timeout = 60000) => {
   const controller = new AbortController();
@@ -549,12 +564,8 @@ function AppContent() {
 
       {/* Frozen Device Overlay */}
       {isFrozen && !isBlocked && (
-        <View style={styles.blockedOverlay}>
-          <ShieldAlert color="#FF9500" size={80} strokeWidth={1.5} />
-          <Text style={[styles.blockedTitle, { color: '#FF9500' }]}>TEXNIK UZILISH</Text>
-          <Text style={styles.blockedText}>
-            Hozirda ilovada texnik ishlar olib borilmoqda. Iltimos, birozdan so'ng qayta urinib ko'ring!
-          </Text>
+        <View style={styles.frozenOverlayAbsolute}>
+          <MaintenanceScreen />
         </View>
       )}
 
@@ -599,6 +610,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     padding: 24,
+  },
+  frozenOverlayAbsolute: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: '#F8F9FC',
+    zIndex: 99998,
   },
   blockedTitle: {
     color: '#FF3B30',

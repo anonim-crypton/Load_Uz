@@ -8,14 +8,17 @@ import {
   ScrollView,
   ActivityIndicator,
   Keyboard,
+  KeyboardAvoidingView,
   Platform,
   Alert,
   Dimensions,
-  SafeAreaView
+  SafeAreaView,
+  Image
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import LinearGradient from 'react-native-linear-gradient';
-import { ArrowLeft, Send, Check, ShieldAlert } from 'lucide-react-native';
+import { ArrowLeft, Send, Check, CheckCheck, ShieldAlert, Paperclip } from 'lucide-react-native';
+import { launchImageLibrary } from 'react-native-image-picker';
 import { API_URL } from '../lib/config';
 
 const { width } = Dimensions.get('window');
@@ -144,17 +147,51 @@ export function SupportChatScreen({
         const supportMsgs = allMsgs.filter((m: any) => m.chatId === 'support');
         
         // Map messages to local structure
-        const mapped = supportMsgs.map((m: any) => ({
-          id: m._id,
-          text: m.text,
-          isSender: getCleanPhone(m.senderPhone) === cleanPhone,
-          time: m.createdAt ? new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Hozir'
-        }));
+          const mapped = supportMsgs.map((m: any) => ({
+            id: m._id,
+            text: m.text,
+            isSender: getCleanPhone(m.senderPhone) === cleanPhone,
+            time: m.createdAt ? new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Hozir',
+            media: m.media || [],
+            unread: m.unread
+          }));
         
         setMessages(mapped);
+
+        // Mark incoming messages from support as read
+        fetch(`${API_URL}/api/messages/read`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            chatId: 'support',
+            receiverPhone: cleanPhone,
+            senderPhone: 'support'
+          })
+        }).catch(() => null);
+
       }
     } catch (err) {
       console.warn('Error fetching support messages:', err);
+    }
+  };
+
+  const checkOperatorStatus = async () => {
+    try {
+      const res = await fetch(`${API_URL}/api/devices/check-status`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phone_number: activePhone,
+          deviceId: activeDeviceId
+        })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setIsOperatorOnline(data.is_operator_online);
+        setIsOperatorTyping(data.is_operator_typing);
+      }
+    } catch (err) {
+      console.warn('Error checking operator status:', err);
     }
   };
 
@@ -162,44 +199,19 @@ export function SupportChatScreen({
   useEffect(() => {
     if (onboarded && activePhone) {
       fetchMessages();
-      scrollToBottom(false);
+      checkOperatorStatus();
 
       pollIntervalRef.current = setInterval(() => {
         fetchMessages();
-      }, 3000);
-
-      // Check status loop for operator presence & typing
-      const checkOperatorStatus = async () => {
-        try {
-          const res = await fetch(`${API_URL}/api/devices/check-status`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              phone_number: activePhone,
-              deviceId: activeDeviceId
-            })
-          });
-          if (res.ok) {
-            const data = await res.json();
-            setIsOperatorOnline(data.is_operator_online);
-            setIsOperatorTyping(data.is_operator_typing);
-          }
-        } catch (err) {
-          console.warn('Error checking operator status:', err);
-        }
-      };
-
-      checkOperatorStatus();
-      statusIntervalRef.current = setInterval(checkOperatorStatus, 3000);
+        checkOperatorStatus();
+      }, 1000);
     }
 
     return () => {
       if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
-      if (statusIntervalRef.current) clearInterval(statusIntervalRef.current);
     };
   }, [onboarded, activePhone, activeDeviceId]);
 
-  // Handle NEXT action in language selection onboarding
   const handleOnboardingNext = async () => {
     if (!selectedLanguage) {
       Alert.alert("E'lon", "Iltimos, muloqot tilini tanlang!");
@@ -210,7 +222,6 @@ export function SupportChatScreen({
     const cleanPhone = getCleanPhone(activePhone) || 'noma_lum';
     const cleanName = activeName || 'Noma\'lum';
 
-    // Set welcome text based on selected language
     let welcomeText = '';
     if (selectedLanguage === 'uz') {
       welcomeText = "Assalomu alaykum! Sifatli yordam ko'rsatish xizmatiga xush kelibsiz. Sizga qanday yordam bera olamiz?";
@@ -221,7 +232,6 @@ export function SupportChatScreen({
     }
 
     try {
-      // POST the welcome greeting to MongoDB from 'support' to the user
       await fetch(`${API_URL}/api/messages`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -236,20 +246,17 @@ export function SupportChatScreen({
         })
       });
 
-      // Fetch immediately
       await fetchMessages();
       setOnboarded(true);
       scrollToBottom();
     } catch (err) {
       console.warn('Error saving language welcome message:', err);
-      // fallback to offline mode UI onboarding
       setOnboarded(true);
     } finally {
       setIsLoading(false);
     }
   };
 
-  // Send message
   const handleSendMessage = async () => {
     if (!inputText.trim() || isSending) return;
     const textToSend = inputText.trim();
@@ -259,14 +266,14 @@ export function SupportChatScreen({
     const cleanPhone = getCleanPhone(activePhone) || 'noma_lum';
     const cleanName = activeName || 'Foydalanuvchi';
 
-    // Optimistically update locally
     setMessages(prev => [
       ...prev,
       {
         id: Date.now().toString(),
         text: textToSend,
         isSender: true,
-        time: 'Hozir'
+        time: 'Hozir',
+        unread: true
       }
     ]);
     scrollToBottom();
@@ -294,9 +301,51 @@ export function SupportChatScreen({
     }
   };
 
+  const handleSelectImage = () => {
+    launchImageLibrary({ mediaType: 'photo', includeBase64: true }, (response) => {
+      if (response.didCancel) return;
+      if (response.assets && response.assets.length > 0) {
+        const asset = response.assets[0];
+        if (asset.base64) {
+          sendMediaMessage(`data:${asset.type || 'image/jpeg'};base64,${asset.base64}`);
+        }
+      }
+    });
+  };
+
+  const sendMediaMessage = async (base64Image: string) => {
+    if (isSending) return;
+    setIsSending(true);
+
+    const cleanPhone = getCleanPhone(activePhone) || 'noma_lum';
+    const cleanName = activeName || 'Foydalanuvchi';
+
+    try {
+      await fetch(`${API_URL}/api/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chatId: 'support',
+          senderPhone: cleanPhone,
+          senderName: cleanName,
+          receiverPhone: 'support',
+          receiverName: 'Load uz Yordam markazi',
+          text: '',
+          media: [{ uri: base64Image, type: 'photo' }],
+          language: selectedLanguage || 'uz'
+        })
+      });
+      await fetchMessages();
+      setTimeout(() => scrollToBottom(), 500);
+    } catch (err) {
+      console.warn('Error sending media:', err);
+    } finally {
+      setIsSending(false);
+    }
+  };
+
   return (
     <SafeAreaView style={styles.container}>
-      {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity style={styles.backButton} onPress={onClose} activeOpacity={0.7}>
           <ArrowLeft color="#FFFFFF" size={24} />
@@ -317,9 +366,7 @@ export function SupportChatScreen({
         <View style={styles.headerPlaceholder} />
       </View>
 
-      {/* Main Content Area */}
       {!onboarded ? (
-        // Language Onboarding View
         <View style={styles.onboardingContainer}>
           <View style={styles.onboardingCard}>
             <View style={styles.shieldIconContainer}>
@@ -327,7 +374,7 @@ export function SupportChatScreen({
                 colors={['#8E5BDC', '#5856D6']}
                 style={styles.shieldIconGradient}
               >
-                <Text style={{ fontSize: 32 }}>🛡️</Text>
+                <ShieldCheck color="#FFFFFF" size={36} strokeWidth={2} />
               </LinearGradient>
             </View>
             
@@ -336,12 +383,8 @@ export function SupportChatScreen({
               Sizga qulay tilda xizmat ko'rsatishimiz uchun quyidagi tillardan birini tanlang.
             </Text>
 
-            {/* Checkbox Uzbek */}
             <TouchableOpacity
-              style={[
-                styles.checkboxOption,
-                selectedLanguage === 'uz' && styles.checkboxOptionActive
-              ]}
+              style={[styles.checkboxOption, selectedLanguage === 'uz' && styles.checkboxOptionActive]}
               onPress={() => setSelectedLanguage('uz')}
               activeOpacity={0.8}
             >
@@ -351,12 +394,8 @@ export function SupportChatScreen({
               </View>
             </TouchableOpacity>
 
-            {/* Checkbox Russian */}
             <TouchableOpacity
-              style={[
-                styles.checkboxOption,
-                selectedLanguage === 'ru' && styles.checkboxOptionActive
-              ]}
+              style={[styles.checkboxOption, selectedLanguage === 'ru' && styles.checkboxOptionActive]}
               onPress={() => setSelectedLanguage('ru')}
               activeOpacity={0.8}
             >
@@ -366,12 +405,8 @@ export function SupportChatScreen({
               </View>
             </TouchableOpacity>
 
-            {/* Checkbox English */}
             <TouchableOpacity
-              style={[
-                styles.checkboxOption,
-                selectedLanguage === 'en' && styles.checkboxOptionActive
-              ]}
+              style={[styles.checkboxOption, selectedLanguage === 'en' && styles.checkboxOptionActive]}
               onPress={() => setSelectedLanguage('en')}
               activeOpacity={0.8}
             >
@@ -381,7 +416,6 @@ export function SupportChatScreen({
               </View>
             </TouchableOpacity>
 
-            {/* NEXT Button */}
             <TouchableOpacity
               style={styles.nextButtonContainer}
               onPress={handleOnboardingNext}
@@ -402,8 +436,11 @@ export function SupportChatScreen({
           </View>
         </View>
       ) : (
-        // Chat Thread View
-        <View style={styles.chatWrapper}>
+        <KeyboardAvoidingView 
+          style={styles.chatWrapper} 
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}
+        >
           <ScrollView
             ref={scrollViewRef}
             style={styles.scrollStyle}
@@ -425,28 +462,33 @@ export function SupportChatScreen({
                     msg.isSender ? styles.senderBubble : styles.receiverBubble
                   ]}
                 >
-                  <Text
-                    style={[
-                      styles.messageText,
-                      msg.isSender ? styles.senderText : styles.receiverText
-                    ]}
-                  >
-                    {msg.text}
-                  </Text>
-                  <Text
-                    style={[
-                      styles.messageTime,
-                      msg.isSender ? styles.senderTime : styles.receiverTime
-                    ]}
-                  >
-                    {msg.time}
-                  </Text>
+                  {msg.media && msg.media.length > 0 && msg.media.map((item: any, idx: number) => (
+                    <Image key={idx} source={{ uri: item.uri }} style={{ width: 220, height: 220, borderRadius: 12, marginBottom: 8 }} resizeMode="cover" />
+                  ))}
+                  {msg.text ? (
+                    <Text style={[styles.messageText, msg.isSender ? styles.senderText : styles.receiverText]}>
+                      {msg.text}
+                    </Text>
+                  ) : null}
+                  <View style={styles.timeContainer}>
+                    <Text style={[styles.messageTime, msg.isSender ? styles.senderTimeText : styles.receiverTimeText]}>
+                      {msg.time}
+                    </Text>
+                    {msg.isSender && (
+                      <View style={{ marginLeft: 4 }}>
+                        {msg.unread ? (
+                          <Check color="#D1D5DB" size={14} />
+                        ) : (
+                          <CheckCheck color="#60A5FA" size={14} />
+                        )}
+                      </View>
+                    )}
+                  </View>
                 </View>
               </View>
             ))}
           </ScrollView>
 
-          {/* Typing indicator placeholder in chat */}
           {isOperatorTyping && (
             <View style={styles.typingIndicatorBubbleRow}>
               <View style={styles.typingIndicatorBubble}>
@@ -457,8 +499,10 @@ export function SupportChatScreen({
             </View>
           )}
 
-          {/* Chat Input Row */}
           <View style={styles.inputContainer}>
+            <TouchableOpacity onPress={handleSelectImage} style={styles.attachBtn}>
+              <Paperclip color="#8E8E93" size={24} />
+            </TouchableOpacity>
             <TextInput
               style={styles.input}
               placeholder="Savolingizni yozing..."
@@ -480,7 +524,7 @@ export function SupportChatScreen({
               </LinearGradient>
             </TouchableOpacity>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       )}
     </SafeAreaView>
   );
@@ -489,7 +533,7 @@ export function SupportChatScreen({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0F0F11', // Dark obsidian theme
+    backgroundColor: '#0F0F11',
   },
   header: {
     height: 60,
@@ -674,22 +718,25 @@ const styles = StyleSheet.create({
     lineHeight: 21,
   },
   senderText: {
-    color: '#FFFFFF',
-    fontWeight: '600',
+    color: '#fff',
   },
   receiverText: {
-    color: '#E5E5EA',
-    fontWeight: '500',
+    color: '#1f2937',
+  },
+  timeContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    marginTop: 4,
   },
   messageTime: {
-    fontSize: 10,
-    marginTop: 4,
-    alignSelf: 'flex-end',
+    fontSize: 11,
+    color: '#9ca3af',
   },
-  senderTime: {
-    color: '#DFD5F4',
+  senderTimeText: {
+    color: '#ddd6fe',
   },
-  receiverTime: {
+  receiverTimeText: {
     color: '#8E8E93',
   },
   typingIndicatorBubbleRow: {
@@ -731,6 +778,10 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 15,
     marginRight: 10,
+  },
+  attachBtn: {
+    padding: 8,
+    marginRight: 4,
   },
   sendBtn: {
     width: 44,
